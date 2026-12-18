@@ -5,7 +5,10 @@
 # all packed into ONE DeviceReservoir (one vectorized simulation, CPU or GPU):
 #   kicked — sensor I0 fires once at t0 = 1 ns and starts a pulse circulating: does noise kill it?
 #   silent — no kick: does noise ignite activity from silence?
-# Noise: at every timestep, with probability p (per ps, times dt), ONE of T0, T1, T2 — redrawn
+# NOISE=gauss (default): x_{t+1} = φ(W x_t + I_t + ξ_t), ξ_t ~ N(0, σ² I). Every step every T node
+# gets an independent Gaussian gate current ξ of std SIGMA_UA, added to the delayed network input.
+# Per-step white noise: its effect depends on DT_PS, so compare σ only at the same dt.
+# NOISE=forced: at every timestep, with probability p (per ps, times dt), ONE of T0, T1, T2 — redrawn
 # uniformly at random each time — is FORCED to fire (output nTron clicks and emits its pulse,
 # whatever its currents or refractory state; reservoir_simulate's `forced` input). Independent
 # for every copy. Sensors get none.
@@ -13,22 +16,28 @@
 #     P_PS="0,1e-5,1e-4" REALIZATIONS=20 T_NS=2000 julia -t 4 --project=benchmarks benchmarks/ring_noise_sweep.jl
 #
 # Environment (defaults in brackets):
-#   P_PS [0,1e-6,3e-6,1e-5,3e-5,1e-4,3e-4,1e-3] forced fires per ps per ring (1e-4/ps = one per 10 ns)
+#   NOISE [gauss|forced]   SIGMA_UA [0,0.04,0.06,0.08,0.09,0.1,0.11,0.12,0.14,0.17,0.2] (gauss)
+#   P_PS [0,1e-6,3e-6,1e-5,3e-5,1e-4,3e-4,1e-3] forced fires per ps per ring (forced)
 #   REALIZATIONS [20]   T_NS [2000]   DT_PS [1]   NOISE_SEED [1]
 #   ACTIVE_WINDOW_NS [50]: a gap longer than this between T spikes = silent
 #   RING_DELAY_NS [5]   KICK_DELAY_NS [2]   RELAY_IB1 [12]  RELAY_IB2 [23.2]  RELAY_SPLIT [0.6]
 #   TARGET_IB1 [12]  TARGET_IB2 [23.2]  (T2; split 0.3 as in the benchmarks)   DEVICE [cpu|gpu]
 #   OUT_NAME [ring_noise_sweep]
 #
-# Writes results/<OUT_NAME>/: per_p.csv (one row per p), activity.csv (fraction of copies
+# Writes results/<OUT_NAME>/: per_sigma.csv or per_p.csv (one row per level), activity.csv (fraction of copies
 # active in each window, both conditions), survival.csv (kicked copies still alive / silent copies
 # ignited, vs time), spikes.csv (every T spike, forced ones marked), meta.toml.
 
 include("common.jl")
-using Random: Xoshiro
+using Random: Xoshiro, randn!
 
 envlist(k, default) = haskey(ENV, k) ? parse.(Float64, split(ENV[k], ",")) : default
-const SIGMAS = envlist("P_PS", [0.0, 1e-6, 3e-6, 1e-5, 3e-5, 1e-4, 3e-4, 1e-3])   # p per ps (named SIGMAS below for brevity)
+const NOISE  = get(ENV, "NOISE", "gauss")              # "gauss" (default) or "forced"
+NOISE in ("gauss", "forced") || error("NOISE must be gauss or forced")
+const LEVEL  = NOISE == "gauss" ? "sigma_uA" : "p_per_ps"
+const SIGMAS = NOISE == "gauss" ?                       # the swept noise level: σ (µA) or p (per ps)
+    envlist("SIGMA_UA", [0.0, 0.04, 0.06, 0.08, 0.09, 0.1, 0.11, 0.12, 0.14, 0.17, 0.2]) :
+    envlist("P_PS", [0.0, 1e-6, 3e-6, 1e-5, 3e-5, 1e-4, 3e-4, 1e-3])
 const R      = envint("REALIZATIONS", 20)
 const T_NS   = envnum("T_NS", 2000.0)
 const DT     = envnum("DT_PS", 1.0)
@@ -51,6 +60,7 @@ cells = Vector{NTronTransponder}(undef, N); src, dst, D = Int[], Int[], Float64[
 fc, ft = Int[], Float64[]
 rng = Xoshiro(envint("NOISE_SEED", 1))
 forced_noise = Set{Tuple{Int,Float64}}()
+sig = zeros(Float32, 0)
 for (k, (si, cond, _)) in enumerate(copies)
     o = m * (k - 1)
     for j in 1:m
@@ -60,8 +70,9 @@ for (k, (si, cond, _)) in enumerate(copies)
         push!(src, o + a); push!(dst, o + b); push!(D, 1000d - CELLS[a].t_lead)
     end
     cond === :kicked && (push!(fc, o + 1); push!(ft, T0_PS))
+    NOISE == "gauss" && (length(sig) < o + m && resize!(sig, o + m); sig[o+1] = 0; sig[o+2:o+4] .= SIGMAS[si])
     pz = SIGMAS[si]                                     # noise events: one per step with prob. p·dt
-    if pz > 0
+    if NOISE == "forced" && pz > 0
         n = -1
         while true                                      # geometric gaps between event steps
             n += 1 + floor(Int, log(rand(rng)) / log1p(-min(pz * DT, 1 - 1e-12)))
@@ -76,8 +87,15 @@ res = DeviceReservoir(cells, N, src, dst; D = D, G = 1.0, dt = DT)
 nsteps = ceil(Int, 1000T_NS / DT)
 
 dev = get(ENV, "DEVICE", "cpu") == "gpu" ? PhasorNetworks.gpu_device() : PhasorNetworks.cpu_device()   # GPU: add LuxCUDA to the environment and `using LuxCUDA` first
-@info "ring noise sweep" p_per_ps = SIGMAS noise_events = length(forced_noise) realizations = R copies = K cells = N T_ns = T_NS dt_ps = DT steps = nsteps device = dev
-t_wall = @elapsed out = reservoir_simulate(res, nsteps; forced = (fc, ft), device = dev)
+@info "ring noise sweep" noise = NOISE levels = SIGMAS noise_events = length(forced_noise) realizations = R copies = K cells = N T_ns = T_NS dt_ps = DT steps = nsteps device = dev
+# NOISE = gauss: x_{t+1} = φ(W x_t + I_t + ξ_t), ξ_t ~ N(0, σ² I) i.i.d. per T node and per step,
+# added to the gate current that the delayed network inputs (W x_t) sum into.
+function gauss_drive(sig, seed)
+    rng = Xoshiro(seed + 1); ξ = zeros(Float32, length(sig))
+    return t -> (randn!(rng, ξ); ξ .* sig)
+end
+drive = NOISE == "gauss" ? gauss_drive(sig, envint("NOISE_SEED", 1)) : nothing
+t_wall = @elapsed out = reservoir_simulate(res, nsteps; drive = drive, forced = (fc, ft), device = dev)
 @info @sprintf("simulated %d copies × %.0f ns in %.1f s", K, T_NS, t_wall)
 
 # ---- analysis ----------------------------------------------------------------
@@ -154,18 +172,20 @@ for (si, σ) in enumerate(SIGMAS)
 end
 
 dir = outdir(NAME)
-write_csv(joinpath(dir, "per_p.csv"),
-          ["p_per_ps", "realizations", "kicked_alive_at_end", "kicked_median_death_ns", "death_rate_per_us",
+write_csv(joinpath(dir, NOISE == "gauss" ? "per_sigma.csv" : "per_p.csv"),
+          [LEVEL, "realizations", "kicked_alive_at_end", "kicked_median_death_ns", "death_rate_per_us",
            "silent_ignited", "silent_took_off", "silent_active_at_end", "silent_median_ignition_ns", "ignition_rate_per_us",
            "spike_rate_vs_clean_ring", "lap_period_median_ns", "lap_period_cv"], per)
-write_csv(joinpath(dir, "activity.csv"), ["p_per_ps", "t_ns", "frac_active_kicked", "frac_active_silent"], act)
-write_csv(joinpath(dir, "survival.csv"), ["p_per_ps", "t_ns", "kicked_still_alive", "silent_ignited_by_t"], surv)
-write_csv(joinpath(dir, "spikes.csv"), ["p_per_ps", "condition", "realization", "cell", "t_ns", "forced_by_noise"], rows_spk)
+write_csv(joinpath(dir, "activity.csv"), [LEVEL, "t_ns", "frac_active_kicked", "frac_active_silent"], act)
+write_csv(joinpath(dir, "survival.csv"), [LEVEL, "t_ns", "kicked_still_alive", "silent_ignited_by_t"], surv)
+write_csv(joinpath(dir, "spikes.csv"), [LEVEL, "condition", "realization", "cell", "t_ns", "forced_by_noise"], rows_spk)
 write_meta(dir, Dict(
     "benchmark" => NAME,
-    "description" => "Forced-firing noise sweep of the 3-transponder ring: kicked copies (does noise kill it?) and silent copies (does noise start it?).",
-    "p_per_ps" => SIGMAS, "noise_events" => length(forced_noise), "realizations" => R, "T_ns" => T_NS, "dt_ps" => DT, "wall_s" => t_wall,
-    "noise" => Dict("kind" => "forced firing: each timestep, with probability p*dt, one of T0/T1/T2 (uniform) is forced to fire", "seed" => envint("NOISE_SEED", 1)),
+    "description" => (NOISE == "gauss" ? "Gaussian input-noise" : "Forced-firing noise") * " sweep of the 3-transponder ring: kicked copies (does noise kill it?) and silent copies (does noise start it?).",
+    LEVEL => SIGMAS, "noise_events" => length(forced_noise), "realizations" => R, "T_ns" => T_NS, "dt_ps" => DT, "wall_s" => t_wall,
+    "noise" => Dict("kind" => NOISE == "gauss" ?
+        "x_{t+1} = phi(W x_t + I_t + xi_t), xi_t ~ N(0, sigma^2 I): i.i.d. Gaussian gate current on every T node, every step (white, per-step; depends on dt)" :
+        "forced firing: each timestep, with probability p*dt, one of T0/T1/T2 (uniform) is forced to fire", "seed" => envint("NOISE_SEED", 1)),
     "active_window_ns" => WIN,
     "lines_ns" => Dict("I0->T0" => KICK_NS, "T0->T1" => RING_NS, "T1->T2" => RING_NS, "T2->T0" => RING_NS),
     "relay" => cell_params(relay), "target" => cell_params(target), "sensor" => cell_params(SENSOR),

@@ -33,8 +33,8 @@ For a GPU run, add LuxCUDA to the environment, as `reservoir_scaleup/scripts/gpu
   `uv run --python 3.12 report/make_ring_report.py [results/ring] [public_ring]`.
 - `transponder_benchmarks/benchmarks/noise.jl` and `ring_noisy.jl`: Gaussian (band-limited) input-gate current noise on
   every transponder, injected through reservoir_simulate's existing `drive` hook; `ring_noisy.jl` is the ring with noise.
-- `transponder_benchmarks/benchmarks/ring_noise_sweep.jl`: long-run noise sweep of the ring (forced firing of one random
-  T node per event, probability p per ps), kicked vs silent copies in one batched simulation.
+- `transponder_benchmarks/benchmarks/ring_noise_sweep.jl`: long-run noise sweep of the ring: Gaussian input noise
+  x_{t+1} = φ(W x_t + I_t + ξ_t) (NOISE=gauss, default) or forced firing of one random T node (NOISE=forced), kicked vs silent copies in one batched simulation.
 - `SOURCES.sha256`: checksums of the source files the copies were checked against.
 
 ## Known limits (source files left as they are)
