@@ -63,16 +63,32 @@ def fmt(v, nd=3):
 PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>d2 surface</title>
 <style>body{font:14px system-ui,-apple-system,sans-serif;margin:16px;color:#1d1d1f}h1{font-size:19px;margin:0}
 .note{color:#555;font-size:13px;margin:4px 0 0}#plot{width:100%;height:82vh}</style>/*LIB*/</head><body>
-<h1 id="t"></h1><p class="note" id="s"></p><p class="note">Drag to rotate, scroll to zoom, hover for values. Double-click to reset the view.</p>
+<h1 id="t"></h1><p class="note" id="s"></p><p class="note" id="m"></p><p class="note">Drag to rotate, scroll to zoom, hover for values. Double-click to reset the view.</p>
 <div id="plot"></div>
 <script>
 const D=/*DATA*/null;
 document.getElementById("t").textContent=D.title;document.getElementById("s").textContent=D.sub;
-Plotly.newPlot("plot",[{type:"surface",x:D.x,y:D.y,z:D.z,text:D.hover,hoverinfo:"text",colorscale:"Viridis",reversescale:true,
-  colorbar:{title:{text:"d2"}}}],
+// colour: a viridis-reversed scale whose first 80% covers d2 in [0, 0.2], so the low (near-critical) end shows detail
+const V=["#fde725","#b5de2b","#6ece58","#35b779","#1f9e89","#26828e","#31688e","#3e4a89","#482878","#440154"];
+const zs=D.z.flat().filter(v=>v!=null), zmax=Math.max(...zs), cmax=Math.max(zmax,0.25), cmin=Math.floor(Math.min(...zs)*100)/100, knee=(0.2-cmin)/(cmax-cmin);
+const cs=V.map((c,i)=>{const t=i/(V.length-1);const u=i==0?0:i==V.length-1?1:(t<=0.8?knee*t/0.8:knee+(1-knee)*(t-0.8)/0.2);return[+Math.min(1,Math.max(0,u)).toFixed(6),c]});
+const tv=[cmin,0.025,0.05,0.075,0.1,0.125,0.15,0.175,0.2,0.3,0.4,0.5,0.6].filter((v,i)=>v<=cmax&&(i==0||v>cmin+0.01));
+// minimum
+let mi=0,mj=0,mv=Infinity;D.z.forEach((r,i)=>r.forEach((v,j)=>{if(v!=null&&v<mv){mv=v;mi=i;mj=j}}));
+const dx=D.x.length>1?D.x[1]-D.x[0]:1;
+const line=(a,b,sz)=>({show:true,start:a,end:b,size:sz,color:"#111",width:2,highlight:false});
+Plotly.newPlot("plot",[
+ {type:"surface",x:D.x,y:D.y,z:D.z,text:D.hover,hoverinfo:"text",colorscale:cs,cmin:cmin,cmax:cmax,
+  colorbar:{title:{text:"d2"},tickvals:tv,len:0.85},
+  contours:{x:line(D.x[0],D.x[D.x.length-1]+dx/2,dx),y:line(0,D.y.length-1,1),z:{show:true,start:0.025,end:0.2,size:0.025,color:"#fff",width:2,highlight:false}},
+  lighting:{ambient:0.85,diffuse:0.45,specular:0.05,roughness:0.9,fresnel:0.05},lightposition:{x:-1e5,y:-1e5,z:2e5}},
+ {type:"scatter3d",mode:"markers+text",x:[D.x[mj]],y:[D.y[mi]],z:[mv+0.008],marker:{size:8,color:"#e00",line:{color:"#fff",width:1.5}},
+  text:[`min d2 = ${mv.toFixed(3)}`],textposition:"top center",textfont:{color:"#c00",size:13},
+  hovertext:[`MINIMUM<br>${D.hover[mi][mj]}`],hoverinfo:"text",showlegend:false}],
  {margin:{l:0,r:0,t:10,b:0},scene:{xaxis:{title:{text:"Ib1 (µA)"}},
   yaxis:{title:{text:"delay range"},tickvals:D.y,ticktext:D.ylab},zaxis:{title:{text:"d2"}},
   camera:{eye:{x:-1.6,y:-1.5,z:0.9}},aspectmode:"manual",aspectratio:{x:1.6,y:1.1,z:0.8}}},{responsive:true});
+document.getElementById("m").textContent=`Red dot: minimum d2 = ${mv.toFixed(3)} at Ib1 = ${D.x[mj]} µA, delays ${D.ylab[mi]}. Black lines: the sweep grid (one line per Ib1 value and per delay range). White lines: d2 contours every 0.025 up to 0.2. The colour scale starts at the lowest d2 (${cmin.toFixed(2)}) and spends 80% of its range between there and 0.2.`;
 </script></body></html>"""
 
 if __name__ == "__main__":
