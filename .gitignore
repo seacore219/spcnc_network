@@ -4,3 +4,5 @@ results/
 .julia/
 public_ring*/
 public_net10*/
+public_sweep*/
+public_pt*/
