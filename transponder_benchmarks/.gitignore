@@ -1,0 +1,8 @@
+# Julia environment: the Manifest records a local path (dev) or a CI git revision
+benchmarks/Manifest.toml
+.julia/
+
+# generated
+results/
+public/
+__pycache__/

@@ -1,0 +1,37 @@
+# spcnc_network: the nTron transponder network code in one place
+
+Everything needed to build and run the transponder network benchmarks, gathered from three sources.
+**Every file copied from a source is byte-identical to it** (sha256 listed in `SOURCES.sha256`).
+Only four files are new, and they are listed at the bottom.
+
+| Folder | Source | What is in it |
+|---|---|---|
+| `transponder_benchmarks/` | transponder_benchmarks (main, uploaded zip), **whole repo, unchanged layout** | the 5 benchmark scripts, `chain.jl`, `common.jl` (`run_trials`), `setup.jl`, report, CI |
+| `PhasorNetworks-jl/` | wilkieolin/phasornetworks.jl, branch `spcnc`, commit f815cb1 | `src/devices.jl` (NTronTransponder, `cell_step`), `src/device_reservoir.jl` (DeviceReservoir, `reservoir_simulate`, GPU kernel), `LICENSE` |
+| `reservoir_scaleup/` | reservoir_scaleup (main, uploaded zip), **only the non-criticality files**, same paths | nTron toy validation against the Python reference, `gpu_smoke.jl`, `scaling.jl`, `compare.jl`, Makefile, CI |
+
+`PhasorNetworks-jl/` sits next to `transponder_benchmarks/` because `benchmarks/setup.jl` looks for
+`../PhasorNetworks-jl` and develops it. So the benchmarks run with no edits:
+
+```
+cd transponder_benchmarks
+julia --project=benchmarks benchmarks/setup.jl
+BENCH_PROFILE=quick julia -t 4 --project=benchmarks benchmarks/05_crossfed_matrix.jl
+```
+
+For a GPU run, add LuxCUDA to the environment, as `reservoir_scaleup/scripts/gpu_smoke.jl` does.
+
+## New files (not from any source)
+
+- `README.md` and `.gitignore` (this folder).
+- `PhasorNetworks-jl/Project.toml`: same package name and UUID as PhasorNetworks, but only the 4 dependencies the two
+  transponder files use (KernelAbstractions, MLDataDevices, Random, Statistics) instead of ~30.
+- `PhasorNetworks-jl/src/PhasorNetworks.jl`: replaces the original module file, which loads 25 source files.
+  It loads only `devices.jl` and `device_reservoir.jl` and exports the same names the original exports for them.
+- `SOURCES.sha256`: checksums of the source files the copies were checked against.
+
+## Known limits (source files left as they are)
+
+- `transponder_benchmarks/.gitlab-ci.yml` still installs the full PhasorNetworks from its GitLab URL, as before.
+- `reservoir_scaleup/Makefile`, `CI.yml` and `scripts/compare.jl` also refer to the criticality files, which are not
+  included, and `reservoir_scaleup/` has no Project.toml here because the original one requires CriticalityMetrics.

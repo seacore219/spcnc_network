@@ -1,0 +1,140 @@
+# SPCNC transponder benchmarks.
+#
+#   setup     resolve + precompile the Julia environment (PhasorNetworks, spcnc branch) into a
+#             cached depot. Slow only on the first pipeline / after a dependency change.
+#   simulate  one job per benchmark, BENCH_PROFILE=quick (coarse scans, a few minutes each).
+#   report    summarize every benchmark's results into one static page: public/index.html.
+#   pages     publish that page with GitLab Pages (default branch only).
+#
+# Run fine scans from "Run pipeline" with BENCH_PROFILE=full.
+
+stages: [setup, simulate, report, deploy]
+
+variables:
+  BENCH_PROFILE: quick
+  PHASORNETWORKS_URL: https://gitlab.com/spcnc/PhasorNetworks-jl.git
+  PHASORNETWORKS_REF: spcnc
+  JULIA_DEPOT_PATH: "$CI_PROJECT_DIR/.julia"
+  JULIA_NUM_THREADS: "4"
+  JULIA_PKG_PRECOMPILE_AUTO: "0"
+
+default:
+  tags: [mep-silicon]
+
+.julia:
+  image: julia:1.12
+  cache:
+    key: julia-1.12-depot-v1
+    paths: [.julia/]
+    policy: pull
+  before_script:
+    - julia --version
+    # cheap when the cache is warm: re-resolves PhasorNetworks at $PHASORNETWORKS_REF
+    - julia --project=benchmarks benchmarks/setup.jl
+
+setup:
+  extends: .julia
+  stage: setup
+  cache:
+    key: julia-1.12-depot-v1
+    paths: [.julia/]
+    policy: pull-push
+  timeout: 90m
+  script:
+    - julia --project=benchmarks -e 'using PhasorNetworks; println(pkgversion(PhasorNetworks))'
+
+01_two_pulse_delay:
+  extends: .julia
+  stage: simulate
+  needs: [setup]
+  timeout: 20m
+  script:
+    - julia --project=benchmarks benchmarks/01_two_pulse_delay.jl
+  artifacts:
+    name: "01_two_pulse_delay-$CI_COMMIT_SHORT_SHA"
+    paths: [results/01_two_pulse_delay/]
+    expire_in: 90 days
+
+02_bias_sweep:
+  extends: .julia
+  stage: simulate
+  needs: [setup]
+  timeout: 20m
+  script:
+    - julia --project=benchmarks benchmarks/02_bias_sweep.jl
+  artifacts:
+    name: "02_bias_sweep-$CI_COMMIT_SHORT_SHA"
+    paths: [results/02_bias_sweep/]
+    expire_in: 90 days
+
+03_feedforward_chain:
+  extends: .julia
+  stage: simulate
+  needs: [setup]
+  timeout: 20m
+  script:
+    - julia --project=benchmarks benchmarks/03_feedforward_chain.jl
+  artifacts:
+    name: "03_feedforward_chain-$CI_COMMIT_SHORT_SHA"
+    paths: [results/03_feedforward_chain/]
+    expire_in: 90 days
+
+04_crossfed_chain:
+  extends: .julia
+  stage: simulate
+  needs: [setup]
+  timeout: 20m
+  script:
+    - julia --project=benchmarks benchmarks/04_crossfed_chain.jl
+  artifacts:
+    name: "04_crossfed_chain-$CI_COMMIT_SHORT_SHA"
+    paths: [results/04_crossfed_chain/]
+    expire_in: 90 days
+
+05_crossfed_matrix:
+  extends: .julia
+  stage: simulate
+  needs: [setup]
+  timeout: 20m
+  script:
+    - julia --project=benchmarks benchmarks/05_crossfed_matrix.jl
+  artifacts:
+    name: "05_crossfed_matrix-$CI_COMMIT_SHORT_SHA"
+    paths: [results/05_crossfed_matrix/]
+    expire_in: 90 days
+
+report:
+  image: python:3.12-slim
+  stage: report
+  needs:
+    - job: 01_two_pulse_delay
+      optional: true
+    - job: 02_bias_sweep
+      optional: true
+    - job: 03_feedforward_chain
+      optional: true
+    - job: 04_crossfed_chain
+      optional: true
+    - job: 05_crossfed_matrix
+      optional: true
+  when: always
+  script:
+    - python3 report/make_report.py results public
+  artifacts:
+    name: "benchmark-report-$CI_COMMIT_SHORT_SHA"
+    paths: [public/]
+    expose_as: benchmark report
+    expire_in: 90 days
+
+pages:
+  image: alpine:latest
+  stage: deploy
+  needs: [report]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - ls public
+  pages:
+    publish: public
+  artifacts:
+    paths: [public/]

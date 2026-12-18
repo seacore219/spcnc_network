@@ -1,0 +1,10 @@
+name = "PhasorNetworks"
+uuid = "c32d742c-e486-48f1-8804-9f6fb4d3f42c"
+version = "1.0.3-DEV"
+authors = ["Wilkie Olin-Ammentorp"]
+
+[deps]
+KernelAbstractions = "63c18a36-062a-441e-b654-da1e3ab1ce7c"
+MLDataDevices = "7e8f7934-dd98-4c1a-8fe8-92b47a384d40"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
+Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"

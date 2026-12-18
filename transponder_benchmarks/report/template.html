@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SPCNC transponder benchmarks</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --surface-0: #f7f7f5; --surface-1: #ffffff; --border: #e3e3e0;
+  --text-primary: #191919; --text-secondary: #666666; --grid: #ececec; --axis: #b5b5b5;
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894;
+  --ref: #8a8a8a; --heat-empty: #f1f1ef;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --surface-0: #111111; --surface-1: #191919; --border: #2c2c2c;
+    --text-primary: #efefef; --text-secondary: #9c9c9c; --grid: #262626; --axis: #4a4a4a;
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888;
+    --ref: #8a8a8a; --heat-empty: #222222;
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --surface-0: #111111; --surface-1: #191919; --border: #2c2c2c;
+  --text-primary: #efefef; --text-secondary: #9c9c9c; --grid: #262626; --axis: #4a4a4a;
+  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888;
+  --ref: #8a8a8a; --heat-empty: #222222;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root { background: var(--surface-0); color: var(--text-primary); min-height: 100vh;
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 32px 20px 64px; }
+main { max-width: 1040px; margin: 0 auto; }
+h1 { font-size: 24px; margin: 0 0 4px; font-weight: 650; }
+h2 { font-size: 19px; margin: 40px 0 6px; font-weight: 650; }
+h3 { font-size: 14px; margin: 0 0 2px; font-weight: 600; }
+p.lead, .sub { color: var(--text-secondary); margin: 0 0 12px; max-width: 75ch; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; margin: 12px 0; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 12px; }
+.grid2 .card { margin: 0; }
+.tiles { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+.tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; min-width: 130px; }
+.tile .v { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.tile .k { color: var(--text-secondary); font-size: 12px; }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); margin: 4px 0 6px; }
+.legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.legend i.dash { height: 0; border-top: 2px dashed var(--ref); }
+svg { display: block; width: 100%; max-width: 760px; height: auto; overflow: visible; }
+svg text { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+svg .axis line, svg .axis path { stroke: var(--axis); }
+svg .gridl { stroke: var(--grid); }
+.tip { position: fixed; pointer-events: none; background: var(--surface-1); color: var(--text-primary);
+  border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; font-size: 12px;
+  box-shadow: 0 4px 14px rgba(0,0,0,.12); display: none; z-index: 10; white-space: nowrap; }
+.tip b { font-weight: 600; }
+.tip .sw { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+.seg { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+.seg button { font: inherit; font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--surface-0); color: var(--text-primary); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--text-primary); color: var(--surface-1); border-color: var(--text-primary); }
+.schem path, .schem line, .schem circle, .schem rect { fill: none; stroke: var(--text-primary); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+.schem .loop { stroke: var(--series-8, #ec4647); stroke-width: 1.4; }
+.schem .soft { stroke: var(--text-secondary); stroke-dasharray: 4 3; }
+.schem text { fill: var(--text-primary); font-size: 12px; }
+.schem text.v { fill: var(--text-secondary); font-size: 11px; }
+.schem .dot { fill: var(--text-primary); stroke: none; }
+td.l, th.l { text-align: left; }
+table.adj { width: auto; }
+table.adj th, table.adj td { min-width: 44px; padding: 4px 10px; text-align: center; }
+h4.cellhead { margin: 18px 0 2px; font-size: 14px; font-weight: 600; border-top: 1px solid var(--grid); padding-top: 12px; }
+pre.note { line-height: 1.2; margin: 4px 0 10px; }
+details { margin-top: 10px; }
+summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; }
+table { border-collapse: collapse; font-size: 12px; margin-top: 8px; font-variant-numeric: tabular-nums; width: 100%; }
+th, td { text-align: right; padding: 3px 8px; border-bottom: 1px solid var(--border); }
+th { color: var(--text-secondary); font-weight: 600; }
+.tablewrap { max-height: 360px; overflow: auto; }
+code { font-size: 12px; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 16px; font-size: 12px; }
+.kv div:nth-child(odd) { color: var(--text-secondary); }
+.note { font-size: 12px; color: var(--text-secondary); }
+.cbar { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-secondary); margin-top: 4px; }
+.cbar span.bar { width: 180px; height: 10px; border-radius: 3px; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<main id="app">
+  <h1>SPCNC transponder benchmarks</h1>
+  <p class="sub">Single nTron transponder (PhasorNetworks <code>NTronTransponder</code>) · __SUBTITLE__</p>
+  <p class="lead">Each benchmark drives one target transponder with pulses from two detector-driven sensor
+  cells (the circuit of transponder_model's toy network). These are quick CI scans; set
+  <code>BENCH_PROFILE=full</code> for fine scans.</p>
+</main>
+<div class="tip" id="tip"></div>
+</div>
+<script>
+const DATA = /*__DATA__*/null;
+const NS = "http://www.w3.org/2000/svg";
+const app = document.getElementById("app");
+const tip = document.getElementById("tip");
+const css = n => getComputedStyle(document.querySelector(".viz-root")).getPropertyValue(n).trim();
+const isDark = () => css("color-scheme") === "dark";
+
+function el(tag, attrs = {}, parent) {
+  const e = tag.startsWith("svg:") ? document.createElementNS(NS, tag.slice(4)) : document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "text") e.textContent = v; else if (k === "html") e.innerHTML = v; else e.setAttribute(k, v);
+  }
+  if (parent) parent.appendChild(e);
+  return e;
+}
+const fmt = (v, d = 3) => {
+  if (v == null) return "—";
+  if (v === "inf") return "∞";
+  const s = Number(v).toPrecision(d);
+  return s.includes("e") ? s : (s.includes(".") ? s.replace(/0+$/, "").replace(/\.$/, "") : s);   // trim decimals only
+};
+function niceTicks(lo, hi, n = 5) {
+  if (hi === lo) { hi = lo + 1; }
+  const span = hi - lo, step0 = span / n, mag = Math.pow(10, Math.floor(Math.log10(step0)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => span / s <= n) || 10 * mag;
+  const out = []; for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9 * step; v += step) out.push(+v.toFixed(10));
+  return out;
+}
+function showTip(evt, htmlStr) {
+  tip.innerHTML = htmlStr; tip.style.display = "block";
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  let x = evt.clientX + 14, y = evt.clientY + 14;
+  if (x + w > innerWidth - 8) x = evt.clientX - w - 14;
+  if (y + h > innerHeight - 8) y = evt.clientY - h - 14;
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+}
+const hideTip = () => tip.style.display = "none";
+
+function legend(parent, items) {
+  const L = el("div", { class: "legend" }, parent);
+  for (const it of items) {
+    const s = el("span", {}, L);
+    el("i", it.dash ? { class: "dash" } : { style: `background:var(${it.color})` }, s);
+    s.appendChild(document.createTextNode(it.name));
+  }
+}
+
+/* Network layout of one trial's circuit (a benchmark's network.toml): cells in layers by
+   their longest path from the sources, left to right; each line is an arrow labelled with its
+   delay (emitter click → half-rise at the receiving gate). Hover a cell or a line for details. */
+let netCount = 0;
+function networkPlot(parent, net) {
+  const N = net.nodes, E = net.edges, at = Object.fromEntries(N.map((n, i) => [n.id, i]));
+  const layer = N.map(() => 0);
+  for (let pass = 0; pass < N.length; pass++)
+    for (const e of E) layer[at[e.to]] = Math.max(layer[at[e.to]], layer[at[e.from]] + 1);
+  const nL = Math.max(...layer) + 1;
+  const cols = [...Array(nL)].map((_, l) => N.map((n, i) => i).filter(i => layer[i] === l));
+  const R = 24, rowH = 120, mx = 70, W = 640, H = Math.max(...cols.map(c => c.length)) * rowH + 10;
+  const pos = [];
+  cols.forEach((c, l) => c.forEach((i, j) => pos[i] = {
+    x: nL === 1 ? W / 2 : mx + l * (W - 2 * mx) / (nL - 1),
+    y: H / 2 + (j - (c.length - 1) / 2) * rowH - 8 }));
+  const color = { sensor: "--series-1", relay: "--series-3", target: "--series-2" };
+  const roles = [...new Set(N.map(n => n.role))];
+  legend(parent, roles.map(r => ({ name: r, color: color[r] || "--ref" })));
+  const svg = el("svg:svg", { viewBox: `0 0 ${W} ${H}`, role: "img",
+    "aria-label": "Network layout: " + E.map(e => `${e.from} to ${e.to}, ${fmt(e.delay_ns)} ns`).join("; ") }, parent);
+  const mid = "arrow" + (++netCount);
+  const mk = el("svg:marker", { id: mid, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, el("svg:defs", {}, svg));
+  el("svg:path", { d: "M0,0 L10,5 L0,10 z", style: "fill: var(--text-secondary)" }, mk);
+  const labels = el("svg:g", {}, svg);
+  for (const e of E) {
+    const a = pos[at[e.from]], b = pos[at[e.to]], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), ux = dx / d, uy = dy / d;
+    const x1 = a.x + ux * R, y1 = a.y + uy * R, x2 = b.x - ux * (R + 2), y2 = b.y - uy * (R + 2);
+    const line = el("svg:line", { x1, y1, x2, y2, style: "stroke: var(--text-secondary); stroke-width: 1.5", "marker-end": `url(#${mid})` }, svg);
+    const hit = el("svg:line", { x1, y1, x2, y2, style: "stroke: transparent; stroke-width: 14; cursor: default" }, svg);
+    const t = 0.3, lx = x1 + (x2 - x1) * t, ly = y1 + (y2 - y1) * t;           // label near the emitter
+    const lab = el("svg:text", { x: lx, y: ly + 4, "text-anchor": "middle", style: "fill: var(--text-primary)", text: `${fmt(e.delay_ns)} ns` }, labels);
+    const bb = lab.getBBox();                                                    // backing box so the line can't show through
+    labels.insertBefore(el("svg:rect", { x: bb.x - 3, y: bb.y - 1, width: bb.width + 6, height: bb.height + 2, rx: 3, style: "fill: var(--surface-1)" }), lab);
+    hit.addEventListener("mousemove", ev => { line.style.strokeWidth = 2.5;
+      showTip(ev, `<b>${e.from} → ${e.to}</b><br>line delay ${fmt(e.delay_ns, 4)} ns<br>(${net.delay_definition || "click → half-rise at the gate"})` +
+        (e.transport_delay_ns != null ? `<br>reservoir transport delay D = ${fmt(e.transport_delay_ns, 4)} ns` : "")); });
+    hit.addEventListener("mouseleave", () => { line.style.strokeWidth = 1.5; hideTip(); });
+  }
+  svg.appendChild(labels);                                                       // delay labels above every line
+  N.forEach((n, i) => {
+    const p = pos[i], g = el("svg:g", {}, svg), c = n.cell || {};
+    const ring = el("svg:circle", { cx: p.x, cy: p.y, r: R, style: `fill: var(--surface-1); stroke: var(${color[n.role] || "--ref"}); stroke-width: 2.5` }, g);
+    el("svg:text", { x: p.x, y: p.y + 5, "text-anchor": "middle", style: "fill: var(--text-primary); font-size: 14px; font-weight: 600", text: n.id }, g);
+    el("svg:text", { x: p.x, y: p.y + R + 16, "text-anchor": "middle", text: n.role }, g);
+    if (n.stimulus) el("svg:text", { x: p.x, y: p.y + R + 30, "text-anchor": "middle", text: n.stimulus.replace("forced to fire", "fires") }, g);
+    g.addEventListener("mousemove", ev => { ring.style.strokeWidth = 4;
+      showTip(ev, `<b>${n.id}</b> · ${n.role}` + (n.stimulus ? `<br>${n.stimulus}` : "") +
+        `<br>Ib1 ${fmt(c.Ib1_uA)} µA (I1_sw ${fmt(c.I1_sw_uA)})<br>Ib2 ${fmt(c.Ib2_uA)} µA (I2_sw ${fmt(c.I2_sw_uA)})<br>output split ${fmt(c.split)}`); });
+    g.addEventListener("mouseleave", () => { ring.style.strokeWidth = 2.5; hideTip(); });
+  });
+  return svg;
+}
+
+/* Line chart: one y-axis, crosshair + tooltip at nearest x. */
+function lineChart(parent, o) {
+  const W = 640, H = o.height || 260, m = { l: 52, r: 16, t: 10, b: 38 };
+  const svg = el("svg:svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": o.aria || "" }, parent);
+  const pts = o.series.flatMap(s => s.pts);
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]).concat((o.refs || []).map(r => r.y));
+  const x0 = o.xmin ?? Math.min(...xs), x1 = o.xmax ?? Math.max(...xs);
+  let y0 = o.ymin ?? Math.min(0, ...ys), y1 = o.ymax ?? Math.max(...ys);
+  if (y1 === y0) y1 = y0 + 1;
+  const yt = niceTicks(y0, y1, 5); y0 = Math.min(y0, yt[0]); y1 = Math.max(y1, yt[yt.length - 1]);
+  const X = v => m.l + (v - x0) / (x1 - x0 || 1) * (W - m.l - m.r);
+  const Y = v => H - m.b - (v - y0) / (y1 - y0) * (H - m.t - m.b);
+  const g = el("svg:g", { class: "axis" }, svg);
+  for (const t of yt) {
+    el("svg:line", { x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t), class: "gridl" }, g);
+    el("svg:text", { x: m.l - 8, y: Y(t) + 4, "text-anchor": "end", text: fmt(t, 4) }, g);
+  }
+  for (const t of niceTicks(x0, x1, 8)) {
+    el("svg:line", { x1: X(t), x2: X(t), y1: H - m.b, y2: H - m.b + 4 }, g);
+    el("svg:text", { x: X(t), y: H - m.b + 16, "text-anchor": "middle", text: fmt(t, 4) }, g);
+  }
+  el("svg:line", { x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b }, g);
+  el("svg:text", { x: (m.l + W - m.r) / 2, y: H - 4, "text-anchor": "middle", text: o.xlabel }, g);
+  el("svg:text", { x: 12, y: (m.t + H - m.b) / 2, "text-anchor": "middle",
+    transform: `rotate(-90 12 ${(m.t + H - m.b) / 2})`, text: o.ylabel }, g);
+  for (const r of o.refs || []) {
+    el("svg:line", { x1: m.l, x2: W - m.r, y1: Y(r.y), y2: Y(r.y), stroke: "var(--ref)", "stroke-width": 1.5, "stroke-dasharray": "5 4" }, svg);
+    el("svg:text", { x: W - m.r, y: Y(r.y) - 5, "text-anchor": "end", text: r.label }, svg);
+  }
+  for (const r of o.vrefs || []) {
+    el("svg:line", { x1: X(r.x), x2: X(r.x), y1: m.t, y2: H - m.b, stroke: "var(--ref)", "stroke-width": 1, "stroke-dasharray": "2 3" }, svg);
+    if (r.label) el("svg:text", { x: X(r.x) + 4, y: m.t + 10, text: r.label }, svg);
+  }
+  for (const s of o.series) {
+    const p = s.pts.filter(q => q[1] != null);
+    let d = "";
+    p.forEach((q, i) => {
+      if (s.step && i > 0) d += `H${X(q[0])}V${Y(q[1])}`;
+      else d += (i ? "L" : "M") + X(q[0]) + " " + Y(q[1]);
+    });
+    el("svg:path", { d, fill: "none", stroke: `var(${s.color})`, "stroke-width": 2, "stroke-linejoin": "round", "stroke-dasharray": s.dash || "" }, svg);
+    if (s.markers) for (const q of p)
+      el("svg:circle", { cx: X(q[0]), cy: Y(q[1]), r: 4, fill: `var(${s.color})`, stroke: "var(--surface-1)", "stroke-width": 2 }, svg);
+  }
+  const cross = el("svg:line", { y1: m.t, y2: H - m.b, stroke: "var(--axis)", "stroke-width": 1, visibility: "hidden" }, svg);
+  const dots = o.series.map(s => el("svg:circle", { r: 4.5, fill: `var(${s.color})`, stroke: "var(--surface-1)", "stroke-width": 2, visibility: "hidden" }, svg));
+  const hit = el("svg:rect", { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: "transparent" }, svg);
+  const allx = [...new Set(xs)].sort((a, b) => a - b);
+  hit.addEventListener("mousemove", e => {
+    const r = svg.getBoundingClientRect();
+    const xv = x0 + ((e.clientX - r.left) * W / r.width - m.l) / (W - m.l - m.r) * (x1 - x0);
+    let xn = allx[0]; for (const v of allx) if (Math.abs(v - xv) < Math.abs(xn - xv)) xn = v;
+    cross.setAttribute("x1", X(xn)); cross.setAttribute("x2", X(xn)); cross.setAttribute("visibility", "visible");
+    let rows = `<b>${o.xname || o.xlabel} ${fmt(xn, 4)}</b>`;
+    o.series.forEach((s, i) => {
+      const q = s.pts.reduce((a, b) => Math.abs(b[0] - xn) < Math.abs(a[0] - xn) ? b : a);
+      if (q[1] == null) { dots[i].setAttribute("visibility", "hidden"); rows += `<br><span class="sw" style="background:var(${s.color})"></span>${s.name}: —`; return; }
+      dots[i].setAttribute("cx", X(q[0])); dots[i].setAttribute("cy", Y(q[1])); dots[i].setAttribute("visibility", "visible");
+      rows += `<br><span class="sw" style="background:var(${s.color})"></span>${s.name}: <b>${fmt(q[1], 4)}</b>${o.yunit || ""}`;
+    });
+    if (o.extraTip) rows += o.extraTip(xn);
+    showTip(e, rows);
+  });
+  hit.addEventListener("mouseleave", () => { hideTip(); cross.setAttribute("visibility", "hidden"); dots.forEach(d => d.setAttribute("visibility", "hidden")); });
+  return svg;
+}
+
+/* Sequential blue ramp (reference palette steps 100→700); light: low = light, dark: low = dark. */
+const RAMP = ["#cce3fd", "#b6d5f8", "#9dc8f7", "#84b9f3", "#6aabf1", "#519ced", "#338ced", "#257de0", "#2370cd", "#1b64be", "#1757ac", "#0f4a96", "#0e3d7e"];
+function seq(p) {
+  const r = isDark() ? [...RAMP].reverse() : RAMP;
+  return r[Math.max(0, Math.min(r.length - 1, Math.round(p * (r.length - 1))))];
+}
+function colorbar(parent, label) {
+  const c = el("div", { class: "cbar" }, parent);
+  el("span", { text: "0" }, c);
+  const b = el("span", { class: "bar" }, c);
+  b.style.background = `linear-gradient(90deg, ${[0, .25, .5, .75, 1].map(seq).join(",")})`;
+  el("span", { text: "1  " + label }, c);
+}
+
+/* Heatmap over (x = Ib1, y = Ib2); per-cell hover; optional dot marker. */
+function heatmap(parent, o) {
+  const xs = [...new Set(o.cells.map(c => c.x))].sort((a, b) => a - b);
+  const ys = [...new Set(o.cells.map(c => c.y))].sort((a, b) => a - b);
+  const W = 640, m = { l: 56, r: 12, t: 8, b: 40 };
+  const cw = (W - m.l - m.r) / xs.length, ch = Math.min(cw, 300 / ys.length), H = m.t + m.b + ch * ys.length;
+  const svg = el("svg:svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": o.aria || "" }, parent);
+  const g = el("svg:g", { class: "axis" }, svg);
+  const every = n => Math.max(1, Math.ceil(n / 10));
+  xs.forEach((v, i) => { if (i % every(xs.length) === 0) el("svg:text", { x: m.l + (i + .5) * cw, y: H - m.b + 15, "text-anchor": "middle", text: fmt(v, 4) }, g); });
+  ys.forEach((v, j) => { if (j % every(ys.length) === 0) el("svg:text", { x: m.l - 6, y: m.t + (ys.length - j - .5) * ch + 4, "text-anchor": "end", text: fmt(v, 4) }, g); });
+  el("svg:text", { x: (m.l + W - m.r) / 2, y: H - 4, "text-anchor": "middle", text: o.xlabel }, g);
+  el("svg:text", { x: 12, y: m.t + ys.length * ch / 2, "text-anchor": "middle", transform: `rotate(-90 12 ${m.t + ys.length * ch / 2})`, text: o.ylabel }, g);
+  for (const c of o.cells) {
+    const i = xs.indexOf(c.x), j = ys.indexOf(c.y);
+    const x = m.l + i * cw, y = m.t + (ys.length - 1 - j) * ch;
+    const r = el("svg:rect", { x: x + 1, y: y + 1, width: Math.max(cw - 2, .5), height: Math.max(ch - 2, .5), rx: 2,
+      fill: c.v == null ? "var(--heat-empty)" : seq(c.v) }, svg);
+    if (c.mark) el("svg:circle", { cx: x + cw / 2, cy: y + ch / 2, r: Math.min(3.5, cw / 5), fill: "none",
+      stroke: c.v > .55 ? "#ffffff" : "#191919", "stroke-width": 1.5, "pointer-events": "none" }, svg);
+    r.addEventListener("mousemove", e => { r.setAttribute("stroke", "var(--text-primary)"); r.setAttribute("stroke-width", 2); showTip(e, o.tip(c)); });
+    r.addEventListener("mouseleave", () => { r.removeAttribute("stroke"); hideTip(); });
+  }
+  return svg;
+}
+
+function tiles(parent, items) {
+  const t = el("div", { class: "tiles" }, parent);
+  for (const [k, v] of items) { const d = el("div", { class: "tile" }, t); el("div", { class: "v", text: v }, d); el("div", { class: "k", text: k }, d); }
+}
+function table(parent, cols, rows, title) {
+  const det = el("details", {}, parent); el("summary", { text: title || "Data table" }, det);
+  const w = el("div", { class: "tablewrap" }, det); const tb = el("table", {}, w);
+  const hr = el("tr", {}, el("thead", {}, tb)); cols.forEach(c => el("th", { text: c[0] }, hr));
+  const body = el("tbody", {}, tb);
+  for (const r of rows) { const tr = el("tr", {}, body); cols.forEach(c => el("td", { text: c[1](r) }, tr)); }
+}
+function kv(parent, obj) {
+  const d = el("div", { class: "kv" }, parent);
+  const flat = (o, p = "") => Object.entries(o).forEach(([k, v]) =>
+    v && typeof v === "object" && !Array.isArray(v) ? flat(v, p + k + ".") :
+      (el("div", { text: p + k }, d), el("div", { text: Array.isArray(v) ? (v.length > 12 ? `${v.length} values, ${fmt(v[0], 4)} … ${fmt(v[v.length - 1], 4)}` : v.map(x => fmt(x, 4)).join(", ")) : String(v) }, d)));
+  flat(obj);
+}
+
+/* ---------------- benchmark 1 ---------------- */
+/* Benchmarks 1 and 3 share this layout: a Δ scan of one target. o.key names the results
+   folder; o.chain adds the relay stage (benchmark 3), o.cross feeds both sensors to both relays (benchmark 4),
+   o.matrix shows the explicit adjacency matrix (benchmark 5). */
+function twoPulse(B, o = { key: "01_two_pulse_delay", heading: "1 · Two-pulse response vs pulse separation" }) {
+  const M = B.meta, S = B.summary, sec = el("section", {}, app);
+  el("h2", { text: o.heading }, sec);
+  const margins = `Target input margin I1_sw − Ib1 = ${fmt(M.input_margin_uA)} µA, output margin I2_sw − Ib2 = ${fmt(M.output_margin_uA)} µA.`;
+  const span = `Δ from ${M.scan.delay_min_ns} to ${M.scan.delay_max_ns} ns in ${M.scan.delay_step_ns} ns steps`;
+  el("p", { class: "lead", text: o.matrix
+    ? `Benchmark 4's cross-fed chain, built from an explicit adjacency matrix: each entry is the line delay in ns from one transponder (row) to another (column), and the simulation's lines and their individual delays are taken from it. Sensors I0 and I1 fire Δ apart (${span}). Relay output margin ${fmt(M.relay_output_margin_uA)} µA (one click fires a relay). ${margins}`
+    : o.cross
+    ? `Three transponders, cross-fed: sensors I0 and I1 fire Δ apart (${span}) and each drives both relays T0 and T1, so every relay sees both pulses; each relay's output pulse (Ib2·split = ${fmt(M.input_pulse_peak_uA)} µA) travels a ${fmt(M.sim.line_ns)} ns line to the target T2, where the two relays' pulses add. Relay output margin ${fmt(M.relay_output_margin_uA)} µA (one click fires a relay). ${margins}`
+    : o.chain
+    ? `Three transponders in a feed-forward 2 → 1 chain: sensor I0 → relay T0 and sensor I1 → relay T1 fire Δ apart (${span}); each relay's output pulse (Ib2·split = ${fmt(M.input_pulse_peak_uA)} µA) travels a ${fmt(M.sim.line_ns)} ns line to the target T2. Relay output margin ${fmt(M.relay_output_margin_uA)} µA (one click fires a relay). ${margins}`
+    : `Two sensor pulses (amplitude Ib2·split = ${fmt(M.input_pulse_peak_uA)} µA each, ≈0.56 of that at the gate peak) reach the target gate Δ apart, ${span}. ${margins}` }, sec);
+  if (o.matrix && M.adjacency) {
+    const A = M.adjacency, cm = el("div", { class: "card" }, sec);
+    el("h3", { text: "Adjacency matrix: line delays (ns)" }, cm);
+    el("div", { class: "note", text: "Row = from, column = to; entry = ns from the emitter's click to its pulse's half-rise at the receiving gate; — = no line. Edit ADJACENCY_NS in benchmarks/05_crossfed_matrix.jl." }, cm);
+    const tb = el("table", { class: "adj" }, el("div", { class: "tablewrap" }, cm));
+    const hr = el("tr", {}, el("thead", {}, tb));
+    el("th", { class: "l", text: "from \\ to" }, hr); A.ids.forEach(id => el("th", { text: id }, hr));
+    const body = el("tbody", {}, tb);
+    A.delays_ns.forEach((row, i) => {
+      const tr = el("tr", {}, body); el("th", { class: "l", text: A.ids[i] }, tr);
+      row.forEach(v => el("td", { text: v > 0 ? fmt(v, 4) : "—" }, tr));
+    });
+  }
+  if (o.net && B.network) {
+    const c0 = el("div", { class: "card" }, sec);
+    el("h3", { text: "Network layout" }, c0);
+    el("div", { class: "note", text: "The circuit of one trial as simulated. Arrow labels: line delay from the emitting cell's click to its pulse's half-rise at the receiving gate. Hover a cell or a line for details." }, c0);
+    networkPlot(c0, B.network);
+  } else if (o.cross) el("pre", { class: "note", text: "sensor I0 ─line─┬─▶ T0 (relay) ─line─▶┐\n                ╳                     ├─▶ T2 (target)\nsensor I1 ─line─┴─▶ T1 (relay) ─line─▶┘" }, sec);
+  else if (o.chain) el("pre", { class: "note", text: "sensor I0 ─line─▶ T0 (relay) ─line─▶┐\n                                    ├─▶ T2 (target)\nsensor I1 ─line─▶ T1 (relay) ─line─▶┘" }, sec);
+  const scan = S.filter(r => r.delta_ns !== "inf"), ctl = S.find(r => r.delta_ns === "inf");
+  const fired = scan.filter(r => r.n_output_spikes > 0);
+  tiles(sec, [
+    ["delays simulated", String(scan.length)],
+    ["delays with a target spike", `${fired.length} / ${scan.length}`],
+    [o.chain ? "single input alone" : "single pulse alone", ctl ? `${ctl.n_input_clicks} click · ${ctl.n_output_spikes} spike` : "—"],
+  ].concat(o.chain ? [
+    ["relay latency (input arrival → relay spike)", ctl && ctl.relay_latency_ns != null ? `${fmt(ctl.relay_latency_ns, 3)} ns` : "—"],
+    ["relays fired in every trial", scan.every(r => r.n_t0_spikes >= 1 && r.n_t1_spikes >= 1) ? "yes" : "no"],
+  ] : []).concat([
+    ["loop time constant", `${fmt(M.target.loop_tau_ns)} ns`],
+    ["simulation wall time", `${fmt(M.sim.wall_s, 3)} s`],
+  ]));
+  const grid = el("div", { class: "grid2" }, sec);
+  let c = el("div", { class: "card" }, grid);
+  el("h3", { text: "Input clicks and output spikes" }, c);
+  el("div", { class: "note", text: "Events in the target per trial. A second input click needs the input nTron to have re-armed (t_ref = " + fmt(M.target.t_ref_ns) + " ns)." }, c);
+  legend(c, [{ name: "input-nTron clicks", color: "--series-1" }, { name: "output spikes", color: "--series-2" }]);
+  lineChart(c, { xlabel: "pulse separation Δ (ns)", xname: "Δ", ylabel: "count", series: [
+    { name: "input clicks", color: "--series-1", step: true, pts: scan.map(r => [r.delta_ns, r.n_input_clicks]) },
+    { name: "output spikes", color: "--series-2", step: true, pts: scan.map(r => [r.delta_ns, r.n_output_spikes]) }], ymin: 0 });
+  c = el("div", { class: "card" }, grid);
+  el("h3", { text: "Peak loop current" }, c);
+  el("div", { class: "note", text: "Maximum of the storage-loop current. The output nTron fires where it crosses the output margin (dashed)." }, c);
+  legend(c, [{ name: "peak i_loop", color: "--series-1" }, { name: "output margin", dash: true }]);
+  lineChart(c, { xlabel: "pulse separation Δ (ns)", xname: "Δ", ylabel: "µA", yunit: " µA",
+    refs: [{ y: M.output_margin_uA, label: "output margin" }],
+    series: [{ name: "peak i_loop", color: "--series-1", markers: scan.length <= 40, pts: scan.map(r => [r.delta_ns, r.iloop_peak_uA]) }] });
+  c = el("div", { class: "card" }, grid);
+  el("h3", { text: "Output latency" }, c);
+  el("div", { class: "note", text: (o.chain ? "Time from the last relayed pulse to arrive (half-rise) before the first output spike, to that spike." : "Time from the second pulse's arrival (half-rise) to the first output spike.") + " Gaps mean no output spike." }, c);
+  lineChart(c, { xlabel: "pulse separation Δ (ns)", xname: "Δ", ylabel: "ns", yunit: " ns",
+    series: [{ name: "latency", color: "--series-1", markers: scan.length <= 40, pts: scan.map(r => [r.delta_ns, r.latency_from_last_arrival_ns]) }] });
+  if (o.chain) {
+    c = el("div", { class: "card" }, grid);
+    el("h3", { text: "Relay spikes" }, c);
+    el("div", { class: "note", text: "Spikes emitted by relays T0 and T1 per trial; each relayed spike is one pulse at the target's gate." }, c);
+    legend(c, [{ name: "T0 spikes", color: "--series-1" }, { name: "T1 spikes", color: "--series-3" }]);
+    lineChart(c, { xlabel: "pulse separation Δ (ns)", xname: "Δ", ylabel: "count", ymin: 0, series: [
+      { name: "T0", color: "--series-1", step: true, pts: scan.map(r => [r.delta_ns, r.n_t0_spikes]) },
+      { name: "T1", color: "--series-3", step: true, dash: "5 4", pts: scan.map(r => [r.delta_ns, r.n_t1_spikes]) }] });
+  }
+
+  // waveforms: input stage and loop, one chart each (different scales); in the chain,
+  // one row per transponder (relays T0, T1, then the target T2)
+  c = el("div", { class: "card" }, sec);
+  el("h3", { text: "State traces" }, c);
+  el("div", { class: "note", text: (o.chain ? "State of all three transponders" : "Target state") + " for selected Δ. Input stage: the input nTron clicks when i_nw + gate current crosses I1_sw. Loop: the output fires when the loop current crosses the output margin. Dotted lines: pulse arrivals (half-rise) at that transponder's gate." }, c);
+  const keys = Object.keys(B.waves);
+  const seg = el("div", { class: "seg", role: "group" }, c);
+  const host = el("div", {}, c);
+  const a1 = M.sim.arrival_first_pulse_ns;
+  // which traces to draw: waveform-column prefix, heading, cell params, output margin, pulse arrivals
+  const sA = { x: M.sim.arrival_at_relay_ns, label: "sensor I0" }, sB = d => d == null ? [] : [{ x: M.sim.arrival_at_relay_ns + d, label: "sensor I1" }];
+  // with network.toml, every arrival comes from that line's own delay; sensor I0 fires at t0, I1 at t0 + Δ
+  const NE = B.network ? B.network.edges : null;
+  const lineDelay = (a, b) => { const e = NE && NE.find(e => e.from === a && e.to === b); return e ? e.delay_ns : (NE ? null : M.sim.line_ns); };
+  const sensorsOf = id => NE ? NE.filter(e => e.to === id && (e.from === "I0" || e.from === "I1")).map(e => e.from) : null;
+  const sensorArr = (id, d) => sensorsOf(id).flatMap(s => s === "I1" && d == null ? [] :
+    [{ x: M.sim.t0_ns + (s === "I1" ? d : 0) + lineDelay(s, id), label: "sensor " + s }]);
+  const relayName = (id, def) => { const ss = NE && sensorsOf(id); return ss ? `${id} · relay (driven by ${ss.length ? "sensor" + (ss.length > 1 ? "s " : " ") + ss.join(" and ") : "no sensor"})` : def; };
+  // relayed pulses at T2: each relay spike + line delay; coincident T0/T1 pulses share one mark
+  const relayed = d => {
+    const r = S.find(r => d == null ? r.delta_ns === "inf" : Math.abs(r.delta_ns - d) < 1e-6);
+    if (!r) return [];
+    const marks = [];
+    for (const [n, ts] of [["T0", r.t0_spike_times_ns], ["T1", r.t1_spike_times_ns]])
+      for (const t of ts) {
+        const ld = lineDelay(n, "T2"); if (ld == null) continue;
+        const x = t + ld, m = marks.find(m => Math.abs(m.x - x) < 0.05);
+        if (m) m.label += "+" + n; else marks.push({ x, label: n });
+      }
+    return marks.sort((a, b) => a.x - b.x);
+  };
+  const cells = o.chain && "t0_iloop" in B.waves[keys[0]] ? [
+    { p: "t0_", name: relayName("T0", o.cross ? "T0 · relay (driven by sensors I0 and I1)" : "T0 · relay (driven by sensor I0)"), P: M.relay_t0 || M.relay, margin: M.relay_output_margin_uA,
+      arr: d => NE ? sensorArr("T0", d) : o.cross ? [sA].concat(sB(d)) : [sA] },
+    { p: "t1_", name: relayName("T1", o.cross ? "T1 · relay (driven by sensors I0 and I1)" : "T1 · relay (driven by sensor I1)"), P: M.relay, margin: M.relay_output_margin_uA,
+      arr: d => NE ? sensorArr("T1", d) : o.cross ? [sA].concat(sB(d)) : sB(d) },
+    { p: "", name: "T2 · target", P: M.target, margin: M.output_margin_uA, arr: relayed },
+  ] : [{ p: "", name: null, P: M.target, margin: M.output_margin_uA,
+         arr: d => a1 < 0 ? [] : [{ x: a1, label: "pulse 1" }].concat(d == null ? [] : [{ x: a1 + d, label: "pulse 2" }]) }];
+  const draw = k => {
+    host.innerHTML = "";
+    [...seg.children].forEach(b => b.setAttribute("aria-pressed", b.dataset.k === k));
+    const w = B.waves[k], d = k === "single" ? null : +k;
+    const tmax = Math.min(w.t[w.t.length - 1], 40);                 // fixed 40 ns window for every Δ
+    const idx = w.t.map((t, i) => i).filter(i => w.t[i] <= tmax);
+    for (const cell of cells) {
+      const v = f => w[cell.p + f], vrefs = cell.arr(d);
+      if (cell.name) el("h4", { class: "cellhead", text: cell.name }, host);
+      const g2 = el("div", { class: "grid2" }, host);
+      const hIn = el("div", {}, g2), hLoop = el("div", {}, g2);
+      el("h3", { text: "Input stage" }, hIn);
+      legend(hIn, [{ name: "i_nw + gate", color: "--series-1" }, { name: "gate", color: "--series-3" }, { name: "I1_sw", dash: true }]);
+      lineChart(hIn, { xlabel: "time (ns)", xname: "t", ylabel: "µA", yunit: " µA", xmin: 0, xmax: tmax, height: 240,
+        refs: [{ y: cell.P.I1_sw_uA, label: "I1_sw" }], vrefs,
+        series: [{ name: "i_nw + gate", color: "--series-1", pts: idx.map(i => [w.t[i], v("inw")[i] + v("gate")[i]]) },
+                 { name: "gate", color: "--series-3", pts: idx.map(i => [w.t[i], v("gate")[i]]) }] });
+      el("h3", { text: "Storage loop" }, hLoop);
+      legend(hLoop, [{ name: "loop current", color: "--series-2" }, { name: "output margin", dash: true }]);
+      lineChart(hLoop, { xlabel: "time (ns)", xname: "t", ylabel: "µA", yunit: " µA", xmin: 0, xmax: tmax, height: 240,
+        refs: [{ y: cell.margin, label: "output margin" }], vrefs,
+        series: [{ name: "loop", color: "--series-2", pts: idx.map(i => [w.t[i], v("iloop")[i]]) }] });
+    }
+  };
+  for (const k of keys) {
+    const b = el("button", { type: "button", "data-k": k, text: k === "single" ? "single pulse" : `Δ = ${k} ns` }, seg);
+    b.addEventListener("click", () => draw(k));
+  }
+  draw(keys.includes("10") ? "10" : keys[0]);
+
+  table(sec, [["Δ (ns)", r => fmt(r.delta_ns, 4)], ["input clicks", r => r.n_input_clicks], ["click times (ns)", r => r.input_click_times_ns.map(v => v.toFixed(3)).join(", ")],
+    ["output spikes", r => r.n_output_spikes], ["spike times (ns)", r => r.output_spike_times_ns.map(v => v.toFixed(3)).join(", ")],
+    ["latency (ns)", r => fmt(r.latency_from_last_arrival_ns, 4)], ["peak i_loop (µA)", r => fmt(r.iloop_peak_uA, 4)]].concat(o.chain ? [
+    ["T0 spikes (ns)", r => r.t0_spike_times_ns.map(v => v.toFixed(3)).join(", ")],
+    ["T1 spikes (ns)", r => r.t1_spike_times_ns.map(v => v.toFixed(3)).join(", ")]] : []), S, "Per-delay results");
+  const det = el("details", {}, sec); el("summary", { text: "Parameters and provenance" }, det);
+  kv(det, Object.assign({ target: M.target }, o.chain ? (M.relay_t0 ? { relay_T0: M.relay_t0, relay_T1: M.relay } : { relay: M.relay }) : {},
+    { sensor_Ib2_split: { Ib2_uA: M.sensor.Ib2_uA, split: M.sensor.split }, sim: M.sim, provenance: M.provenance }));
+  const d = `data/${o.key}/`;
+  el("p", { class: "note", html: `Raw data: <a href="${d}summary.csv">summary.csv</a> · <a href="${d}waveforms.csv">waveforms.csv</a> · <a href="${d}meta.toml">meta.toml</a>` }, sec);
+}
+
+/* ---------------- benchmark 2 ---------------- */
+function biasSweep(B) {
+  const M = B.meta, G = B.grid, sec = el("section", {}, app);
+  el("h2", { text: "2 · Spiking probability over the bias plane" }, sec);
+  el("p", { class: "lead", text: `At each (Ib1, Ib2) the target gets ${M.scan.n_trials} trials of the two-pulse stimulus with Δ ~ U(${M.scan.delay_min_ns}, ${M.scan.delay_max_ns}) ns and static Gaussian bias noise σ = ${M.scan.bias_noise_sigma_uA} µA on both biases. Spiking probability = fraction of trials with ≥ 1 output spike. I1_sw = ${fmt(M.target_template.I1_sw_uA)} µA, I2_sw = ${fmt(M.target_template.I2_sw_uA)} µA.` }, sec);
+  const ps = G.map(r => r.p_spike);
+  tiles(sec, [
+    ["grid points", `${M.scan.Ib1_uA.length} × ${M.scan.Ib2_uA.length}`],
+    ["trials per point", String(M.scan.n_trials)],
+    ["simulations", String(M.sim.n_sims)],
+    ["points with P = 1", String(ps.filter(p => p === 1).length)],
+    ["points with 0 < P < 1", String(ps.filter(p => p > 0 && p < 1).length)],
+    ["simulation wall time", `${fmt(M.sim.wall_s, 3)} s`],
+  ]);
+  const grid = el("div", { class: "grid2" }, sec);
+  const tipf = r => `<b>Ib1 ${fmt(r.Ib1_uA, 4)} µA · Ib2 ${fmt(r.Ib2_uA, 4)} µA</b><br>margins: in ${fmt(r.input_margin_uA, 3)} · out ${fmt(r.output_margin_uA, 3)} µA` +
+    `<br>P(spike) <b>${fmt(r.p_spike, 3)}</b> (${r.n_spiked}/${r.n_trials}, 95% ${fmt(r.p_spike_lo95, 2)}–${fmt(r.p_spike_hi95, 2)})` +
+    `<br>P(input click) ${fmt(r.p_input_click, 3)} · mean spikes ${fmt(r.mean_output_spikes, 3)}<br>single pulse alone: ${r.single_pulse_spiked ? "spikes" : "no spike"}`;
+  let c = el("div", { class: "card" }, grid);
+  el("h3", { text: "P(output spike)" }, c);
+  el("div", { class: "note", text: "Ringed cells: a single pulse alone already makes the target spike." }, c);
+  heatmap(c, { xlabel: "Ib1 (µA)", ylabel: "Ib2 (µA)", tip: tipf, cells: G.map(r => ({ x: r.Ib1_uA, y: r.Ib2_uA, v: r.p_spike, mark: r.single_pulse_spiked === 1, ...r })) });
+  colorbar(c, "probability");
+  c = el("div", { class: "card" }, grid);
+  el("h3", { text: "P(input-nTron click)" }, c);
+  el("div", { class: "note", text: "Whether the input stage fires at all; the output needs the loop current from these clicks." }, c);
+  heatmap(c, { xlabel: "Ib1 (µA)", ylabel: "Ib2 (µA)", tip: tipf, cells: G.map(r => ({ x: r.Ib1_uA, y: r.Ib2_uA, v: r.p_input_click, ...r })) });
+  colorbar(c, "probability");
+
+  // slices: P vs Ib2 at up to 3 Ib1 values (low / mid / high)
+  const ib1 = M.scan.Ib1_uA, pick = [...new Set([0, Math.floor((ib1.length - 1) / 2), ib1.length - 1])];
+  const cols = ["--series-1", "--series-2", "--series-3"];
+  c = el("div", { class: "card" }, sec);
+  el("h3", { text: "P(output spike) vs Ib2 at three Ib1 values" }, c);
+  legend(c, pick.map((i, k) => ({ name: `Ib1 = ${fmt(ib1[i], 4)} µA`, color: cols[k] })));
+  lineChart(c, { xlabel: "Ib2 (µA)", xname: "Ib2", ylabel: "P(spike)", ymin: 0, ymax: 1, height: 230,
+    series: pick.map((i, k) => ({ name: `Ib1 ${fmt(ib1[i], 4)}`, color: cols[k], markers: true,
+      pts: G.filter(r => Math.abs(r.Ib1_uA - ib1[i]) < 1e-9).map(r => [r.Ib2_uA, r.p_spike]) })) });
+
+  table(sec, [["Ib1 (µA)", r => fmt(r.Ib1_uA, 4)], ["Ib2 (µA)", r => fmt(r.Ib2_uA, 4)], ["in margin", r => fmt(r.input_margin_uA, 3)], ["out margin", r => fmt(r.output_margin_uA, 3)],
+    ["n", r => r.n_trials], ["P(spike)", r => fmt(r.p_spike, 3)], ["95% CI", r => `${fmt(r.p_spike_lo95, 2)}–${fmt(r.p_spike_hi95, 2)}`],
+    ["P(click)", r => fmt(r.p_input_click, 3)], ["mean spikes", r => fmt(r.mean_output_spikes, 3)], ["single pulse spikes", r => r.single_pulse_spiked ? "yes" : "no"]], G, "Grid table");
+  const det = el("details", {}, sec); el("summary", { text: "Parameters and provenance" }, det);
+  kv(det, { scan: M.scan, sim: M.sim, target_template: M.target_template, provenance: M.provenance });
+  el("p", { class: "note", html: 'Raw data: <a href="data/02_bias_sweep/grid.csv">grid.csv</a> · <a href="data/02_bias_sweep/trials.csv">trials.csv</a> · <a href="data/02_bias_sweep/meta.toml">meta.toml</a>' }, sec);
+}
+
+
+/* ---------------- circuit ---------------- */
+function circuit(P, S, meta) {
+  const sec = el("section", {}, app);
+  el("h2", { text: "0 · Transponder circuit" }, sec);
+  el("p", { class: "lead", text: "The simplified circuit the model integrates (transponder_model doc/main.tex, “Simplified circuit”). The bias I_b1 divides between three parallel branches: the input nTron Q1's channel, the input shunt, and the storage loop. A gate pulse switches Q1 (R_nw → R_norm), diverting current into the loop. The output nTron Q2 fires when i_loop + I_b2 > I2_sw; its hotspot then adds R_norm to the loop, resetting it." }, sec);
+  const card = el("div", { class: "card" }, sec);
+  const W = 680, H = 330, top = 70, gnd = 290;
+  const svg = el("svg:svg", { viewBox: `0 0 ${W} ${H}`, class: "schem", role: "img", "aria-label": "Transponder circuit schematic" }, card);
+  const P_ = (d, cls) => el("svg:path", cls ? { d, class: cls } : { d }, svg);
+  const T = (x, y, t, a = "start", cls) => el("svg:text", Object.assign({ x, y, "text-anchor": a, text: t }, cls ? { class: cls } : {}), svg);
+  const res = (x, y1, y2) => { const n = 6, h = (y2 - y1) / n; let d = `M${x} ${y1}`; for (let i = 0; i < n; i++) d += `L${x + (i % 2 ? -7 : 7)} ${y1 + (i + .5) * h}`; P_(d + `L${x} ${y2}`); };
+  const ind = (x, y1, y2) => { const n = 4, h = (y2 - y1) / n; let d = `M${x} ${y1}`; for (let i = 0; i < n; i++) d += `A${h / 2} ${h / 2} 0 0 1 ${x} ${y1 + (i + 1) * h}`; P_(d); };
+  const wire = d => P_(d);
+  const f = (v, u) => `${fmt(v, 4)} ${u}`;
+  // rails
+  const xs = { src: 60, q1: 185, s1: 360, lp: 490 };
+  wire(`M${xs.src} ${top}H${xs.lp}M${xs.src} ${gnd}H${xs.lp}`);
+  [xs.q1, xs.s1].forEach(x => el("svg:circle", { cx: x, cy: top, r: 2.6, class: "dot" }, svg));
+  [xs.q1, xs.s1].forEach(x => el("svg:circle", { cx: x, cy: gnd, r: 2.6, class: "dot" }, svg));
+  // ground symbol
+  wire(`M270 ${gnd}V${gnd + 10}M258 ${gnd + 10}H282M263 ${gnd + 15}H277M268 ${gnd + 20}H272`);
+  // bias source I_b1
+  wire(`M${xs.src} ${top}V150M${xs.src} 210V${gnd}`);
+  el("svg:circle", { cx: xs.src, cy: 180, r: 22 }, svg);
+  wire(`M${xs.src} 194V166M${xs.src - 5} 172L${xs.src} 165L${xs.src + 5} 172`);
+  T(xs.src - 30, 176, "I_b1", "end"); T(xs.src - 30, 191, f(P.Ib1_uA, "µA"), "end", "v");
+  // Q1 channel: R_nw(t) + L_nw, gate input
+  wire(`M${xs.q1} ${top}V100`); res(xs.q1, 100, 160); wire(`M${xs.q1} 160V185`); ind(xs.q1, 185, 255); wire(`M${xs.q1} 255V${gnd}`);
+  T(xs.q1 + 14, 125, "R_nw(t)  Q1 channel"); T(xs.q1 + 14, 140, `0 → ${f(P.Rnorm_ohm, "Ω")} on click`, "start", "v");
+  T(xs.q1 + 16, 218, "L_nw"); T(xs.q1 + 16, 233, f(P.Lnw_nH, "nH"), "start", "v");
+  wire(`M${xs.q1 - 80} 130H${xs.q1 - 14}M${xs.q1 - 21} 125L${xs.q1 - 14} 130L${xs.q1 - 21} 135`);
+  T(xs.q1 - 80, 121, "gate i_g"); T(xs.q1 - 80, 147, "sensors", "start", "v");
+  T(xs.q1 + 14, 155, `click: i_nw + i_g > ${f(P.I1_sw_uA, "µA")}`, "start", "v");
+  // shunt
+  wire(`M${xs.s1} ${top}V100`); res(xs.s1, 100, 160); wire(`M${xs.s1} 160V185`); ind(xs.s1, 185, 255); wire(`M${xs.s1} 255V${gnd}`);
+  T(xs.s1 + 14, 125, "R_s1  input shunt"); T(xs.s1 + 14, 140, f(P.Rs1_ohm, "Ω"), "start", "v");
+  T(xs.s1 + 16, 218, "L_s1"); T(xs.s1 + 16, 233, f(P.Ls1_nH, "nH"), "start", "v");
+  // loop: R_T + L_T (+ Q2 hotspot)
+  wire(`M${xs.lp} ${top}V100`); res(xs.lp, 100, 160); wire(`M${xs.lp} 160V185`); ind(xs.lp, 185, 255); wire(`M${xs.lp} 255V${gnd}`);
+  T(xs.lp + 14, 118, "R_loop = R_T"); T(xs.lp + 14, 133, `${f(P.RT_ohm, "Ω")} (+${f(P.Rnorm_ohm, "Ω")} while Q2 fires)`, "start", "v");
+  T(xs.lp + 16, 211, "L_loop = L_T"); T(xs.lp + 16, 226, f(P.LT_nH, "nH"), "start", "v");
+  T(xs.lp + 16, 241, `τ_loop ≈ ${f(P.loop_tau_ns, "ns")}`, "start", "v");
+  // loop current arrow + Q2 note
+  P_(`M${xs.s1 + 52} 205A28 28 0 1 1 ${xs.s1 + 82} 240`, "loop");
+  P_(`M${xs.s1 + 75} 237L${xs.s1 + 82} 240L${xs.s1 + 76} 246`, "loop");
+  T(xs.s1 + 70, 272, "i_loop", "middle");
+  el("svg:rect", { x: 418, y: 2, width: 256, height: 58, rx: 6, class: "soft" }, svg);
+  T(428, 19, `Q2 output nTron · I_b2 = ${f(P.Ib2_uA, "µA")}`);
+  T(428, 35, `fires: i_loop + I_b2 > ${f(P.I2_sw_uA, "µA")}`, "start", "v");
+  T(428, 50, "→ output pulse I_b2·split to the lines", "start", "v");
+  wire(`M${xs.lp} 60V${top}`);
+
+  // component table
+  const rows = [
+    ["Input nTron Q1", "I_b1", "bias current", f(P.Ib1_uA, "µA") + (meta.sweepsIb ? " (swept in benchmark 2)" : "")],
+    ["", "I1_sw", "switching current", f(P.I1_sw_uA, "µA")],
+    ["", "L_nw", "channel inductance", f(P.Lnw_nH, "nH")],
+    ["", "R_nw", "channel resistance on click (rise / hold / fall)", `${f(P.Rnorm_ohm, "Ω")} (${P.in_pulse_ns.map(v => fmt(v, 3)).join(" / ")} ns)`],
+    ["Input shunt", "R_s1", "shunt resistance", f(P.Rs1_ohm, "Ω")],
+    ["", "L_s1", "shunt inductance", f(P.Ls1_nH, "nH")],
+    ["Storage loop", "R_loop = R_T", "loop resistance", f(P.RT_ohm, "Ω")],
+    ["", "L_loop = L_T", "loop inductance", f(P.LT_nH, "nH")],
+    ["", "τ_loop", "slow decay of stored current (L_T/R_T = " + fmt(P.LT_nH / P.RT_ohm, 3) + " ns)", f(P.loop_tau_ns, "ns")],
+    ["Output nTron Q2", "I_b2", "bias current", f(P.Ib2_uA, "µA") + (meta.sweepsIb ? " (swept in benchmark 2)" : "")],
+    ["", "I2_sw", "switching current", f(P.I2_sw_uA, "µA")],
+    ["", "R_Q2", "loop resistance added on click (rise / hold / fall)", `${f(P.Rnorm_ohm, "Ω")} (${P.out_pulse_ns.map(v => fmt(v, 3)).join(" / ")} ns)`],
+    ["Both nTrons", "t_ref", "refractory period", f(P.t_ref_ns, "ns")],
+    ["Output pulse", "split", "fraction of I_b2 sent to the output lines", fmt(P.split, 3)],
+    ["", "τ_out, μ_out, t_lead", "decay, edge width, half-rise after click", `${fmt(P.tau_out_ns, 3)}, ${fmt(P.mu_out_ns, 3)}, ${fmt(P.t_lead_ns, 3)} ns`],
+    ["Sensor (stimulus)", "I_b2·split", "pulse amplitude at the sensor output (≈0.56× at the target gate)", `${f(S.Ib2_uA * S.split, "µA")} (I_b2 ${f(S.Ib2_uA, "µA")}, split ${fmt(S.split, 3)})`],
+  ];
+  const tb = el("table", {}, card);
+  const hr = el("tr", {}, el("thead", {}, tb));
+  ["stage", "symbol", "meaning", "value"].forEach(h => el("th", { class: "l", text: h }, hr));
+  const body = el("tbody", {}, tb);
+  for (const r of rows) { const tr = el("tr", {}, body); r.forEach(v => el("td", { class: "l", text: v }, tr)); }
+  el("p", { class: "note", text: "Values are the target cell of benchmark 1 as recorded in its meta.toml (PhasorNetworks NTronTransponder; defaults from transponder_model toy_example.py)." }, card);
+}
+
+{
+  const tp = DATA["01_two_pulse_delay"], bs = DATA["02_bias_sweep"];
+  const P = tp ? tp.meta.target : bs.meta.target_template, S = (tp || bs).meta.sensor;
+  circuit(P, S, { sweepsIb: !!bs });
+}
+if (DATA["01_two_pulse_delay"]) twoPulse(DATA["01_two_pulse_delay"]);
+if (DATA["02_bias_sweep"]) biasSweep(DATA["02_bias_sweep"]);
+if (DATA["03_feedforward_chain"]) twoPulse(DATA["03_feedforward_chain"],
+  { key: "03_feedforward_chain", heading: "3 · Three-transponder feed-forward chain", chain: true });
+if (DATA["04_crossfed_chain"]) twoPulse(DATA["04_crossfed_chain"],
+  { key: "04_crossfed_chain", heading: "4 · Three-transponder chain, cross-fed sensors", chain: true, cross: true, net: true });
+if (DATA["05_crossfed_matrix"]) twoPulse(DATA["05_crossfed_matrix"],
+  { key: "05_crossfed_matrix", heading: "5 · Cross-fed chain from an explicit delay matrix", chain: true, cross: true, net: true, matrix: true });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => location.reload());
+</script>
+</body>
+</html>

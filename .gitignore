@@ -1,0 +1,4 @@
+benchmarks/Manifest.toml
+Manifest.toml
+results/
+.julia/
