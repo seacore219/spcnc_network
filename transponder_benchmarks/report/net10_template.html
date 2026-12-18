@@ -350,7 +350,9 @@ const scol = i => SERIES[i % SERIES.length].startsWith("--") ? SERIES[i % SERIES
   const cols = [["σ (µA)", "sigma_uA"], ["runs with any spike", "frac_any_activity", "%"], ["median first spike (ns)", "median_first_spike_ns"],
                 ["active at the end", "frac_active_at_end", "%"], ["bursts per run", "activity_bursts_per_run"], ["median burst (ns)", "median_burst_ns"],
                 ["burst deaths per µs active", "burst_deaths_per_us_active"], ["fraction of time active", "frac_time_active", "%"],
-                ["spikes / node / ns", "spikes_per_node_per_ns"], ["… while active", "spikes_per_node_per_ns_while_active"]];
+                ["spikes / node / ns", "spikes_per_node_per_ns"], ["… while active", "spikes_per_node_per_ns_while_active"],
+                ["branching ratio", "branching_ratio"], ["spontaneous spikes", "frac_spontaneous", "%"], ["avalanches", "avalanches"],
+                ["mean avalanche size", "mean_avalanche_size"], ["largest", "max_avalanche_size"]];
   const hr = el("tr", {}, el("thead", {}, t)); cols.forEach(x => el("th", { text: x[0] }, hr));
   const b = el("tbody", {}, t);
   for (const r of PER) { const tr = el("tr", {}, b);
@@ -370,6 +372,29 @@ const scol = i => SERIES[i % SERIES.length].startsWith("--") ? SERIES[i % SERIES
                                   pts: ACT.filter(r => r.sigma_uA === s).map(r => [r.t_ns, r.frac_runs_active]) }));
   legend(c2, ser.map(s => ({ name: s.name, color: s.color })));
   lineChart(c2, { xlabel: "time (ns)", xname: "t", ylabel: "fraction", ymin: 0, ymax: 1, series: ser });
+}
+
+/* branching and avalanche sizes */
+if (PER.length && PER[0].branching_ratio !== undefined) {
+  const sec = el("section", {}, app);
+  el("h2", { text: "Branching and avalanches" }, sec);
+  el("p", { class: "lead", text: "A spike is a child of an earlier spike on another node when that node's pulse reached it just before (arrival − 1 ns to arrival + 3 ns; the closest arrival wins). Spikes without a parent are spontaneous (noise). Branching ratio = children per spike; 1 is critical. An avalanche is a spontaneous spike and all its descendants; at criticality sizes follow a power law (straight line on the log–log plot), cut off by the network size and refractoriness." }, sec);
+  const g = el("div", { class: "grid2" }, sec);
+  const c1 = el("div", { class: "card" }, g);
+  el("h3", { text: "Branching ratio vs σ" }, c1);
+  legend(c1, [{ name: "branching ratio", color: "--series-1" }, { name: "critical (1)", dash: true }]);
+  lineChart(c1, { xlabel: "σ (µA)", xname: "σ", ylabel: "children per spike", ymin: 0, refs: [{ y: 1, label: "1" }],
+    series: [{ name: "branching ratio", color: "--series-1", markers: true, pts: PER.map(r => [r.sigma_uA, r.branching_ratio]) }] });
+  const c2 = el("div", { class: "card" }, g);
+  el("h3", { text: "Avalanche sizes: P(size ≥ s), log–log" }, c2);
+  const ks = Object.keys(DATA.aval || {}).sort((a, b) => +a - +b);
+  const cols = ["--series-1", "--series-2", "--series-3", "--ref"];
+  const ser = ks.map((k, i) => { const v = DATA.aval[k].slice().sort((a, b) => a - b), n = v.length;
+    const pts = []; [...new Set(v)].forEach(sz => { const c = v.filter(x => x >= sz).length / n; pts.push([Math.log10(sz), Math.log10(c)]); });
+    return { name: `σ = ${fmt(+k)} (${n})`, color: cols[i % 4], dash: i >= 4 ? "5 3" : "", markers: true, pts }; }).filter(s => s.pts.length);
+  legend(c2, ser.map(s => ({ name: s.name, color: s.color })));
+  if (ser.length) lineChart(c2, { xlabel: "log10 avalanche size (spikes)", xname: "log10 size", ylabel: "log10 P(size ≥ s)", series: ser });
+  else el("div", { class: "note", text: "No avalanches." }, c2);
 }
 
 /* network: nodes on a circle, arrows with delays; line width ∝ gain */
@@ -488,7 +513,7 @@ const scol = i => SERIES[i % SERIES.length].startsWith("--") ? SERIES[i % SERIES
   const sec = el("section", {}, app);
   const d = el("details", {}, sec); el("summary", { text: "Parameters and provenance" }, d); kv(d, M);
   const raw = el("p", { class: "note" }, sec);
-  raw.innerHTML = ["per_sigma.csv", "activity.csv", "spikes.csv", "traces.csv", "W.csv", "D.csv", "meta.toml"].map(f => `<a href="data/${DATA.run}/${f}">${f}</a>`).join(" · ");
+  raw.innerHTML = ["per_sigma.csv", "avalanches.csv", "activity.csv", "spikes.csv", "traces.csv", "W.csv", "D.csv", "meta.toml"].map(f => `<a href="data/${DATA.run}/${f}">${f}</a>`).join(" · ");
 }
 </script>
 </body>

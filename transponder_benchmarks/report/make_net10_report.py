@@ -49,6 +49,10 @@ def main():
         if int(r["realization"]) <= 3:
             spikes.setdefault(r["sigma_uA"], {}).setdefault(r["realization"], []).append(
                 [int(r["node"]), round(float(r["t_ns"]), 4)])
+    aval = {}
+    if (run / "avalanches.csv").exists():
+        for r in rows(run / "avalanches.csv"):
+            aval.setdefault(r["sigma_uA"], []).append(int(r["size"]))
     tr = rows(run / "traces.csv")
     n = meta["nodes"]
     traces = {"t": [], "inw": [[] for _ in range(n)], "gate": [[] for _ in range(n)],
@@ -60,7 +64,7 @@ def main():
         for q in ("inw", "gate", "iloop", "ib1", "ib2"):
             traces[q][i].append(round(float(r[q + "_uA"]), 4))
     data = {"meta": meta, "W": mat(run / "W.csv"), "D": mat(run / "D.csv"), "per": per, "act": act,
-            "spikes": spikes, "traces": traces, "run": run.name}
+            "spikes": spikes, "traces": traces, "aval": aval, "run": run.name}
     page = (ROOT / "net10_template.html").read_text().replace(
         "/*__DATA__*/null", json.dumps(data, separators=(",", ":")).replace("</", "<\\/"))
     out.mkdir(parents=True, exist_ok=True)

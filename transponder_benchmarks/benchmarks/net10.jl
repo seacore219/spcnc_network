@@ -28,7 +28,8 @@
 #   KICK [0]: 1 forces node 1 to fire once at 1 ns in every copy (off: noise starts everything)
 #   ACTIVE_WINDOW_NS [50]  TRACE_SIGMA [last level]  TRACE_NS [300]  OUT_NAME [net10]
 #
-# Writes results/<OUT_NAME>/: per_sigma.csv, activity.csv, spikes.csv, W.csv, D.csv,
+# Branching ratio and avalanches: see "causal attribution" below (CAUSE_PRE_NS [1], CAUSE_POST_NS [3]).
+# Writes results/<OUT_NAME>/: per_sigma.csv, avalanches.csv, activity.csv, spikes.csv, W.csv, D.csv,
 # network.toml, traces.csv (one realization, the TRACE_SIGMA level, first TRACE_NS), meta.toml.
 # Report: uv run --python 3.12 report/make_net10_report.py results/net10 public_net10
 
@@ -128,6 +129,46 @@ function segments(ts)
     seg
 end
 med(v) = isempty(v) ? NaN : (s = sort(v); n = length(s); isodd(n) ? s[(n+1)÷2] : (s[n÷2] + s[n÷2+1]) / 2)
+# causal attribution: a spike of node j at u is a CHILD of a spike of node i ≠ j at t when the pulse
+# i → j arrived just before it, u − t − D[i, j] ∈ [−CAUSE_PRE, CAUSE_POST] ns (click on the pulse's rising
+# edge, output ≈ 0–2 ns later); with several candidates, the one whose arrival is closest wins. Spikes
+# with no parent are spontaneous (noise). An avalanche is a spontaneous spike and all its descendants.
+const CPRE, CPOST = envnum("CAUSE_PRE_NS", 1.0), envnum("CAUSE_POST_NS", 3.0)
+const DMAX = maximum(Dm)
+function avalanches(L)                                    # L: sorted (t, node)
+    n = length(L); parent = zeros(Int, n); kids = zeros(Int, n)
+    for b in 1:n
+        u, j = L[b]; best = 0; bd = Inf
+        for a in b-1:-1:1
+            t, i = L[a]; u - t > DMAX + CPOST && break
+            (i == j || W[i, j] <= 0) && continue
+            x = u - t - Dm[i, j]
+            -CPRE <= x <= CPOST && abs(x - 0.5) < bd && (best = a; bd = abs(x - 0.5))
+        end
+        parent[b] = best; best > 0 && (kids[best] += 1)
+    end
+    root = collect(1:n)
+    for b in 1:n; parent[b] > 0 && (root[b] = root[parent[b]]); end
+    sizes = Dict{Int, Int}(); last = Dict{Int, Float64}()
+    for b in 1:n; r = root[b]; sizes[r] = get(sizes, r, 0) + 1; last[r] = L[b][1]; end
+    return parent, kids, [(L[r][1], sizes[r], last[r] - L[r][1]) for r in sort(collect(keys(sizes)))]
+end
+aval_rows = Any[]; bstats = Dict{Int, Tuple{Float64, Float64, Int}}()
+for (si, σ) in enumerate(SIGMAS)
+    nk = 0; nsp_ok = 0; nroot = 0; ntot = 0
+    for k in 1:K
+        copies[k][1] == si || continue
+        L = sort([(t, rr + 1) for (q, rr, t) in ((divrem(Int(i) - 1, NN)..., tt / 1000) for (i, tt) in zip(out.spike_index, out.spike_time)) if q + 1 == k])
+        parent, kids, av = avalanches(L)
+        ok = [b for b in eachindex(L) if L[b][1] < T_NS - DMAX - CPOST]       # spikes whose children fit in the run
+        nk += sum(kids[ok]; init = 0); nsp_ok += length(ok); nroot += count(==(0), parent); ntot += length(L)
+        for (t0, sz, dur) in av
+            push!(aval_rows, (σ, copies[k][2], t0, sz, dur))
+        end
+    end
+    bstats[si] = (nsp_ok > 0 ? nk / nsp_ok : NaN, ntot > 0 ? nroot / ntot : NaN, nroot)
+end
+
 per = Any[]; act = Any[]
 tgrid = collect(0.0:WIN:T_NS - WIN)
 for (si, σ) in enumerate(SIGMAS)
@@ -142,7 +183,9 @@ for (si, σ) in enumerate(SIGMAS)
                 count(sg -> !isempty(sg) && sg[end][2] > T_NS - WIN, segs) / length(ks),
                 sum(length, segs) / length(ks), med(lens), active_T > 0 ? 1000length(ended) / active_T : NaN,
                 active_T / (T_NS * length(ks)), nsp / (NN * T_NS * length(ks)),
-                active_T > 0 ? nsp / NN / active_T : NaN))
+                active_T > 0 ? nsp / NN / active_T : NaN, bstats[si][1], bstats[si][2], bstats[si][3],
+                (sz = [a[4] for a in aval_rows if a[1] == σ]; isempty(sz) ? NaN : sum(sz) / length(sz)),
+                (sz = [a[4] for a in aval_rows if a[1] == σ]; isempty(sz) ? 0 : maximum(sz))))
     for t in tgrid
         a = count(k -> any(x -> t <= x < t + WIN, spk[k]), ks) / length(ks)
         rate = sum(k -> count(x -> t <= x < t + WIN, spk[k]), ks) / (NN * WIN * length(ks))
@@ -154,7 +197,9 @@ dir = outdir(NAME)
 write_csv(joinpath(dir, "per_sigma.csv"),
           ["sigma_uA", "realizations", "frac_any_activity", "median_first_spike_ns", "frac_active_at_end",
            "activity_bursts_per_run", "median_burst_ns", "burst_deaths_per_us_active", "frac_time_active",
-           "spikes_per_node_per_ns", "spikes_per_node_per_ns_while_active"], per)
+           "spikes_per_node_per_ns", "spikes_per_node_per_ns_while_active",
+           "branching_ratio", "frac_spontaneous", "avalanches", "mean_avalanche_size", "max_avalanche_size"], per)
+write_csv(joinpath(dir, "avalanches.csv"), ["sigma_uA", "realization", "start_ns", "size", "duration_ns"], aval_rows)
 write_csv(joinpath(dir, "activity.csv"), ["sigma_uA", "t_ns", "frac_runs_active", "spikes_per_node_per_ns"], act)
 write_csv(joinpath(dir, "spikes.csv"), ["sigma_uA", "realization", "node", "t_ns"], rows_spk)
 open(io -> foreach(i -> println(io, join(W[i, :], ",")), 1:NN), joinpath(dir, "W.csv"), "w")

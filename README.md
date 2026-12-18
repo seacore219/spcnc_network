@@ -38,7 +38,8 @@ For a GPU run, add LuxCUDA to the environment, as `reservoir_scaleup/scripts/gpu
 - `transponder_benchmarks/benchmarks/bias_noise.jl`: noisy Ib1/Ib2 (band-limited Gaussian) via its own copy of
   reservoir_simulate's loop, calling the package's cell_step unchanged.
 - `transponder_benchmarks/benchmarks/net10.jl` + `report/make_net10_report.py` + `report/net10_template.html`: N-node
-  (default 10) transponder network on any weighted delay graph (W, D matrices), bias noise, no initial pulse, with its report.
+  (default 10) transponder network on any weighted delay graph (W, D matrices), bias noise, no initial pulse, RHO= rescaling to a target spectral radius, causal branching ratio and
+  avalanche sizes, with its report. Example: `OUT_DEGREE=9 RHO=1 D_MIN_NS=8 D_MAX_NS=20 IB1=11.6 julia -t 4 --project=benchmarks benchmarks/net10.jl`.
 - `SOURCES.sha256`: checksums of the source files the copies were checked against.
 
 ## Known limits (source files left as they are)
