@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recurrent transponder ring</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --surface-0: #f7f7f5; --surface-1: #ffffff; --border: #e3e3e0;
+  --text-primary: #191919; --text-secondary: #666666; --grid: #ececec; --axis: #b5b5b5;
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894;
+  --ref: #8a8a8a; --heat-empty: #f1f1ef;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --surface-0: #111111; --surface-1: #191919; --border: #2c2c2c;
+    --text-primary: #efefef; --text-secondary: #9c9c9c; --grid: #262626; --axis: #4a4a4a;
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888;
+    --ref: #8a8a8a; --heat-empty: #222222;
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --surface-0: #111111; --surface-1: #191919; --border: #2c2c2c;
+  --text-primary: #efefef; --text-secondary: #9c9c9c; --grid: #262626; --axis: #4a4a4a;
+  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888;
+  --ref: #8a8a8a; --heat-empty: #222222;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root { background: var(--surface-0); color: var(--text-primary); min-height: 100vh;
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 32px 20px 64px; }
+main { max-width: 1040px; margin: 0 auto; }
+h1 { font-size: 24px; margin: 0 0 4px; font-weight: 650; }
+h2 { font-size: 19px; margin: 40px 0 6px; font-weight: 650; }
+h3 { font-size: 14px; margin: 0 0 2px; font-weight: 600; }
+p.lead, .sub { color: var(--text-secondary); margin: 0 0 12px; max-width: 75ch; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; margin: 12px 0; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 12px; }
+.grid2 .card { margin: 0; }
+.tiles { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+.tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; min-width: 130px; }
+.tile .v { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.tile .k { color: var(--text-secondary); font-size: 12px; }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); margin: 4px 0 6px; }
+.legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.legend i.dash { height: 0; border-top: 2px dashed var(--ref); }
+svg { display: block; width: 100%; max-width: 760px; height: auto; overflow: visible; }
+svg text { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+svg .axis line, svg .axis path { stroke: var(--axis); }
+svg .gridl { stroke: var(--grid); }
+.tip { position: fixed; pointer-events: none; background: var(--surface-1); color: var(--text-primary);
+  border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; font-size: 12px;
+  box-shadow: 0 4px 14px rgba(0,0,0,.12); display: none; z-index: 10; white-space: nowrap; }
+.tip b { font-weight: 600; }
+.tip .sw { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+.seg { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+.seg button { font: inherit; font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--surface-0); color: var(--text-primary); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--text-primary); color: var(--surface-1); border-color: var(--text-primary); }
+.schem path, .schem line, .schem circle, .schem rect { fill: none; stroke: var(--text-primary); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+.schem .loop { stroke: var(--series-8, #ec4647); stroke-width: 1.4; }
+.schem .soft { stroke: var(--text-secondary); stroke-dasharray: 4 3; }
+.schem text { fill: var(--text-primary); font-size: 12px; }
+.schem text.v { fill: var(--text-secondary); font-size: 11px; }
+.schem .dot { fill: var(--text-primary); stroke: none; }
+td.l, th.l { text-align: left; }
+table.adj { width: auto; }
+table.adj th, table.adj td { min-width: 44px; padding: 4px 10px; text-align: center; }
+h4.cellhead { margin: 18px 0 2px; font-size: 14px; font-weight: 600; border-top: 1px solid var(--grid); padding-top: 12px; }
+pre.note { line-height: 1.2; margin: 4px 0 10px; }
+details { margin-top: 10px; }
+summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; }
+table { border-collapse: collapse; font-size: 12px; margin-top: 8px; font-variant-numeric: tabular-nums; width: 100%; }
+th, td { text-align: right; padding: 3px 8px; border-bottom: 1px solid var(--border); }
+th { color: var(--text-secondary); font-weight: 600; }
+.tablewrap { max-height: 360px; overflow: auto; }
+code { font-size: 12px; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 16px; font-size: 12px; }
+.kv div:nth-child(odd) { color: var(--text-secondary); }
+.note { font-size: 12px; color: var(--text-secondary); }
+.cbar { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-secondary); margin-top: 4px; }
+.cbar span.bar { width: 180px; height: 10px; border-radius: 3px; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<main id="app">
+  <h1>Recurrent transponder network</h1>
+  <p class="sub">NTronTransponder cells in a DeviceReservoir · run <code id="runname"></code></p>
+  <p class="lead">One kick from sensor I0 starts activity that the loop then carries on its own. Every plot covers the
+  whole simulated time. Delays are from the emitter's click to the pulse's half-rise at the receiving gate.</p>
+</main>
+<div class="tip" id="tip"></div>
+</div>
+<script>
+const DATA = /*__DATA__*/null;
+const NS = "http://www.w3.org/2000/svg";
+const app = document.getElementById("app");
+const tip = document.getElementById("tip");
+const css = n => getComputedStyle(document.querySelector(".viz-root")).getPropertyValue(n).trim();
+const isDark = () => css("color-scheme") === "dark";
+
+function el(tag, attrs = {}, parent) {
+  const e = tag.startsWith("svg:") ? document.createElementNS(NS, tag.slice(4)) : document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "text") e.textContent = v; else if (k === "html") e.innerHTML = v; else e.setAttribute(k, v);
+  }
+  if (parent) parent.appendChild(e);
+  return e;
+}
+const fmt = (v, d = 3) => {
+  if (v == null) return "—";
+  if (v === "inf") return "∞";
+  const s = Number(v).toPrecision(d);
+  return s.includes("e") ? s : (s.includes(".") ? s.replace(/0+$/, "").replace(/\.$/, "") : s);   // trim decimals only
+};
+function niceTicks(lo, hi, n = 5) {
+  if (hi === lo) { hi = lo + 1; }
+  const span = hi - lo, step0 = span / n, mag = Math.pow(10, Math.floor(Math.log10(step0)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => span / s <= n) || 10 * mag;
+  const out = []; for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9 * step; v += step) out.push(+v.toFixed(10));
+  return out;
+}
+function showTip(evt, htmlStr) {
+  tip.innerHTML = htmlStr; tip.style.display = "block";
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  let x = evt.clientX + 14, y = evt.clientY + 14;
+  if (x + w > innerWidth - 8) x = evt.clientX - w - 14;
+  if (y + h > innerHeight - 8) y = evt.clientY - h - 14;
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+}
+const hideTip = () => tip.style.display = "none";
+
+function legend(parent, items) {
+  const L = el("div", { class: "legend" }, parent);
+  for (const it of items) {
+    const s = el("span", {}, L);
+    el("i", it.dash ? { class: "dash" } : { style: `background:var(${it.color})` }, s);
+    s.appendChild(document.createTextNode(it.name));
+  }
+}
+
+/* Network layout of one trial's circuit (a benchmark's network.toml): cells in layers by
+   their longest path from the sources, left to right; each line is an arrow labelled with its
+   delay (emitter click → half-rise at the receiving gate). Hover a cell or a line for details. */
+let netCount = 0;
+function networkPlot(parent, net) {
+  const N = net.nodes, E = net.edges, at = Object.fromEntries(N.map((n, i) => [n.id, i]));
+  const layer = N.map(() => 0);
+  for (let pass = 0; pass < N.length; pass++)
+    for (const e of E) layer[at[e.to]] = Math.max(layer[at[e.to]], layer[at[e.from]] + 1);
+  const nL = Math.max(...layer) + 1;
+  const cols = [...Array(nL)].map((_, l) => N.map((n, i) => i).filter(i => layer[i] === l));
+  const R = 24, rowH = 120, mx = 70, W = 640, H = Math.max(...cols.map(c => c.length)) * rowH + 10;
+  const pos = [];
+  cols.forEach((c, l) => c.forEach((i, j) => pos[i] = {
+    x: nL === 1 ? W / 2 : mx + l * (W - 2 * mx) / (nL - 1),
+    y: H / 2 + (j - (c.length - 1) / 2) * rowH - 8 }));
+  const color = { sensor: "--series-1", relay: "--series-3", target: "--series-2" };
+  const roles = [...new Set(N.map(n => n.role))];
+  legend(parent, roles.map(r => ({ name: r, color: color[r] || "--ref" })));
+  const svg = el("svg:svg", { viewBox: `0 0 ${W} ${H}`, role: "img",
+    "aria-label": "Network layout: " + E.map(e => `${e.from} to ${e.to}, ${fmt(e.delay_ns)} ns`).join("; ") }, parent);
+  const mid = "arrow" + (++netCount);
+  const mk = el("svg:marker", { id: mid, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, el("svg:defs", {}, svg));
+  el("svg:path", { d: "M0,0 L10,5 L0,10 z", style: "fill: var(--text-secondary)" }, mk);
+  const labels = el("svg:g", {}, svg);
+  for (const e of E) {
+    const a = pos[at[e.from]], b = pos[at[e.to]], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), ux = dx / d, uy = dy / d;
+    const x1 = a.x + ux * R, y1 = a.y + uy * R, x2 = b.x - ux * (R + 2), y2 = b.y - uy * (R + 2);
+    const line = el("svg:line", { x1, y1, x2, y2, style: "stroke: var(--text-secondary); stroke-width: 1.5", "marker-end": `url(#${mid})` }, svg);
+    const hit = el("svg:line", { x1, y1, x2, y2, style: "stroke: transparent; stroke-width: 14; cursor: default" }, svg);
+    const t = 0.3, lx = x1 + (x2 - x1) * t, ly = y1 + (y2 - y1) * t;           // label near the emitter
+    const lab = el("svg:text", { x: lx, y: ly + 4, "text-anchor": "middle", style: "fill: var(--text-primary)", text: `${fmt(e.delay_ns)} ns` }, labels);
+    const bb = lab.getBBox();                                                    // backing box so the line can't show through
+    labels.insertBefore(el("svg:rect", { x: bb.x - 3, y: bb.y - 1, width: bb.width + 6, height: bb.height + 2, rx: 3, style: "fill: var(--surface-1)" }), lab);
+    hit.addEventListener("mousemove", ev => { line.style.strokeWidth = 2.5;
+      showTip(ev, `<b>${e.from} → ${e.to}</b><br>line delay ${fmt(e.delay_ns, 4)} ns<br>(${net.delay_definition || "click → half-rise at the gate"})` +
+        (e.transport_delay_ns != null ? `<br>reservoir transport delay D = ${fmt(e.transport_delay_ns, 4)} ns` : "")); });
+    hit.addEventListener("mouseleave", () => { line.style.strokeWidth = 1.5; hideTip(); });
+  }
+  svg.appendChild(labels);                                                       // delay labels above every line
+  N.forEach((n, i) => {
+    const p = pos[i], g = el("svg:g", {}, svg), c = n.cell || {};
+    const ring = el("svg:circle", { cx: p.x, cy: p.y, r: R, style: `fill: var(--surface-1); stroke: var(${color[n.role] || "--ref"}); stroke-width: 2.5` }, g);
+    el("svg:text", { x: p.x, y: p.y + 5, "text-anchor": "middle", style: "fill: var(--text-primary); font-size: 14px; font-weight: 600", text: n.id }, g);
+    el("svg:text", { x: p.x, y: p.y + R + 16, "text-anchor": "middle", text: n.role }, g);
+    if (n.stimulus) el("svg:text", { x: p.x, y: p.y + R + 30, "text-anchor": "middle", text: n.stimulus.replace("forced to fire", "fires") }, g);
+    g.addEventListener("mousemove", ev => { ring.style.strokeWidth = 4;
+      showTip(ev, `<b>${n.id}</b> · ${n.role}` + (n.stimulus ? `<br>${n.stimulus}` : "") +
+        `<br>Ib1 ${fmt(c.Ib1_uA)} µA (I1_sw ${fmt(c.I1_sw_uA)})<br>Ib2 ${fmt(c.Ib2_uA)} µA (I2_sw ${fmt(c.I2_sw_uA)})<br>output split ${fmt(c.split)}`); });
+    g.addEventListener("mouseleave", () => { ring.style.strokeWidth = 2.5; hideTip(); });
+  });
+  return svg;
+}
+
+/* Line chart: one y-axis, crosshair + tooltip at nearest x. */
+function lineChart(parent, o) {
+  const W = 640, H = o.height || 260, m = { l: 52, r: 16, t: 10, b: 38 };
+  const svg = el("svg:svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": o.aria || "" }, parent);
+  const pts = o.series.flatMap(s => s.pts);
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]).concat((o.refs || []).map(r => r.y));
+  const x0 = o.xmin ?? Math.min(...xs), x1 = o.xmax ?? Math.max(...xs);
+  let y0 = o.ymin ?? Math.min(0, ...ys), y1 = o.ymax ?? Math.max(...ys);
+  if (y1 === y0) y1 = y0 + 1;
+  const yt = niceTicks(y0, y1, 5); y0 = Math.min(y0, yt[0]); y1 = Math.max(y1, yt[yt.length - 1]);
+  const X = v => m.l + (v - x0) / (x1 - x0 || 1) * (W - m.l - m.r);
+  const Y = v => H - m.b - (v - y0) / (y1 - y0) * (H - m.t - m.b);
+  const g = el("svg:g", { class: "axis" }, svg);
+  for (const t of yt) {
+    el("svg:line", { x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t), class: "gridl" }, g);
+    el("svg:text", { x: m.l - 8, y: Y(t) + 4, "text-anchor": "end", text: fmt(t, 4) }, g);
+  }
+  for (const t of niceTicks(x0, x1, 8)) {
+    el("svg:line", { x1: X(t), x2: X(t), y1: H - m.b, y2: H - m.b + 4 }, g);
+    el("svg:text", { x: X(t), y: H - m.b + 16, "text-anchor": "middle", text: fmt(t, 4) }, g);
+  }
+  el("svg:line", { x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b }, g);
+  el("svg:text", { x: (m.l + W - m.r) / 2, y: H - 4, "text-anchor": "middle", text: o.xlabel }, g);
+  el("svg:text", { x: 12, y: (m.t + H - m.b) / 2, "text-anchor": "middle",
+    transform: `rotate(-90 12 ${(m.t + H - m.b) / 2})`, text: o.ylabel }, g);
+  for (const r of o.refs || []) {
+    el("svg:line", { x1: m.l, x2: W - m.r, y1: Y(r.y), y2: Y(r.y), stroke: "var(--ref)", "stroke-width": 1.5, "stroke-dasharray": "5 4" }, svg);
+    el("svg:text", { x: W - m.r, y: Y(r.y) - 5, "text-anchor": "end", text: r.label }, svg);
+  }
+  for (const r of o.vrefs || []) {
+    el("svg:line", { x1: X(r.x), x2: X(r.x), y1: m.t, y2: H - m.b, stroke: "var(--ref)", "stroke-width": 1, "stroke-dasharray": "2 3" }, svg);
+    if (r.label) el("svg:text", { x: X(r.x) + 4, y: m.t + 10, text: r.label }, svg);
+  }
+  for (const s of o.series) {
+    const p = s.pts.filter(q => q[1] != null);
+    let d = "";
+    p.forEach((q, i) => {
+      if (s.step && i > 0) d += `H${X(q[0])}V${Y(q[1])}`;
+      else d += (i ? "L" : "M") + X(q[0]) + " " + Y(q[1]);
+    });
+    el("svg:path", { d, fill: "none", stroke: `var(${s.color})`, "stroke-width": 2, "stroke-linejoin": "round", "stroke-dasharray": s.dash || "" }, svg);
+    if (s.markers) for (const q of p)
+      el("svg:circle", { cx: X(q[0]), cy: Y(q[1]), r: 4, fill: `var(${s.color})`, stroke: "var(--surface-1)", "stroke-width": 2 }, svg);
+  }
+  const cross = el("svg:line", { y1: m.t, y2: H - m.b, stroke: "var(--axis)", "stroke-width": 1, visibility: "hidden" }, svg);
+  const dots = o.series.map(s => el("svg:circle", { r: 4.5, fill: `var(${s.color})`, stroke: "var(--surface-1)", "stroke-width": 2, visibility: "hidden" }, svg));
+  const hit = el("svg:rect", { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: "transparent" }, svg);
+  const allx = [...new Set(xs)].sort((a, b) => a - b);
+  hit.addEventListener("mousemove", e => {
+    const r = svg.getBoundingClientRect();
+    const xv = x0 + ((e.clientX - r.left) * W / r.width - m.l) / (W - m.l - m.r) * (x1 - x0);
+    let xn = allx[0]; for (const v of allx) if (Math.abs(v - xv) < Math.abs(xn - xv)) xn = v;
+    cross.setAttribute("x1", X(xn)); cross.setAttribute("x2", X(xn)); cross.setAttribute("visibility", "visible");
+    let rows = `<b>${o.xname || o.xlabel} ${fmt(xn, 4)}</b>`;
+    o.series.forEach((s, i) => {
+      const q = s.pts.reduce((a, b) => Math.abs(b[0] - xn) < Math.abs(a[0] - xn) ? b : a);
+      if (q[1] == null) { dots[i].setAttribute("visibility", "hidden"); rows += `<br><span class="sw" style="background:var(${s.color})"></span>${s.name}: —`; return; }
+      dots[i].setAttribute("cx", X(q[0])); dots[i].setAttribute("cy", Y(q[1])); dots[i].setAttribute("visibility", "visible");
+      rows += `<br><span class="sw" style="background:var(${s.color})"></span>${s.name}: <b>${fmt(q[1], 4)}</b>${o.yunit || ""}`;
+    });
+    if (o.extraTip) rows += o.extraTip(xn);
+    showTip(e, rows);
+  });
+  hit.addEventListener("mouseleave", () => { hideTip(); cross.setAttribute("visibility", "hidden"); dots.forEach(d => d.setAttribute("visibility", "hidden")); });
+  return svg;
+}
+
+/* (unused here) Sequential blue ramp (reference palette steps 100→700); light: low = light, dark: low = dark. */
+const RAMP = ["#cce3fd", "#b6d5f8", "#9dc8f7", "#84b9f3", "#6aabf1", "#519ced", "#338ced", "#257de0", "#2370cd", "#1b64be", "#1757ac", "#0f4a96", "#0e3d7e"];
+function seq(p) {
+  const r = isDark() ? [...RAMP].reverse() : RAMP;
+  return r[Math.max(0, Math.min(r.length - 1, Math.round(p * (r.length - 1))))];
+}
+function colorbar(parent, label) {
+  const c = el("div", { class: "cbar" }, parent);
+  el("span", { text: "0" }, c);
+  const b = el("span", { class: "bar" }, c);
+  b.style.background = `linear-gradient(90deg, ${[0, .25, .5, .75, 1].map(seq).join(",")})`;
+  el("span", { text: "1  " + label }, c);
+}
+
+/* Heatmap over (x = Ib1, y = Ib2); per-cell hover; optional dot marker. */
+function heatmap(parent, o) {
+  const xs = [...new Set(o.cells.map(c => c.x))].sort((a, b) => a - b);
+  const ys = [...new Set(o.cells.map(c => c.y))].sort((a, b) => a - b);
+  const W = 640, m = { l: 56, r: 12, t: 8, b: 40 };
+  const cw = (W - m.l - m.r) / xs.length, ch = Math.min(cw, 300 / ys.length), H = m.t + m.b + ch * ys.length;
+  const svg = el("svg:svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": o.aria || "" }, parent);
+  const g = el("svg:g", { class: "axis" }, svg);
+  const every = n => Math.max(1, Math.ceil(n / 10));
+  xs.forEach((v, i) => { if (i % every(xs.length) === 0) el("svg:text", { x: m.l + (i + .5) * cw, y: H - m.b + 15, "text-anchor": "middle", text: fmt(v, 4) }, g); });
+  ys.forEach((v, j) => { if (j % every(ys.length) === 0) el("svg:text", { x: m.l - 6, y: m.t + (ys.length - j - .5) * ch + 4, "text-anchor": "end", text: fmt(v, 4) }, g); });
+  el("svg:text", { x: (m.l + W - m.r) / 2, y: H - 4, "text-anchor": "middle", text: o.xlabel }, g);
+  el("svg:text", { x: 12, y: m.t + ys.length * ch / 2, "text-anchor": "middle", transform: `rotate(-90 12 ${m.t + ys.length * ch / 2})`, text: o.ylabel }, g);
+  for (const c of o.cells) {
+    const i = xs.indexOf(c.x), j = ys.indexOf(c.y);
+    const x = m.l + i * cw, y = m.t + (ys.length - 1 - j) * ch;
+    const r = el("svg:rect", { x: x + 1, y: y + 1, width: Math.max(cw - 2, .5), height: Math.max(ch - 2, .5), rx: 2,
+      fill: c.v == null ? "var(--heat-empty)" : seq(c.v) }, svg);
+    if (c.mark) el("svg:circle", { cx: x + cw / 2, cy: y + ch / 2, r: Math.min(3.5, cw / 5), fill: "none",
+      stroke: c.v > .55 ? "#ffffff" : "#191919", "stroke-width": 1.5, "pointer-events": "none" }, svg);
+    r.addEventListener("mousemove", e => { r.setAttribute("stroke", "var(--text-primary)"); r.setAttribute("stroke-width", 2); showTip(e, o.tip(c)); });
+    r.addEventListener("mouseleave", () => { r.removeAttribute("stroke"); hideTip(); });
+  }
+  return svg;
+}
+
+function tiles(parent, items) {
+  const t = el("div", { class: "tiles" }, parent);
+  for (const [k, v] of items) { const d = el("div", { class: "tile" }, t); el("div", { class: "v", text: v }, d); el("div", { class: "k", text: k }, d); }
+}
+function table(parent, cols, rows, title) {
+  const det = el("details", {}, parent); el("summary", { text: title || "Data table" }, det);
+  const w = el("div", { class: "tablewrap" }, det); const tb = el("table", {}, w);
+  const hr = el("tr", {}, el("thead", {}, tb)); cols.forEach(c => el("th", { text: c[0] }, hr));
+  const body = el("tbody", {}, tb);
+  for (const r of rows) { const tr = el("tr", {}, body); cols.forEach(c => el("td", { text: c[1](r) }, tr)); }
+}
+function kv(parent, obj) {
+  const d = el("div", { class: "kv" }, parent);
+  const flat = (o, p = "") => Object.entries(o).forEach(([k, v]) =>
+    v && typeof v === "object" && !Array.isArray(v) ? flat(v, p + k + ".") :
+      (el("div", { text: p + k }, d), el("div", { text: Array.isArray(v) ? (v.length > 12 ? `${v.length} values, ${fmt(v[0], 4)} … ${fmt(v[v.length - 1], 4)}` : v.map(x => fmt(x, 4)).join(", ")) : String(v) }, d)));
+  flat(obj);
+}
+
+/* ---------------- benchmark 1 ---------------- */
+/* Benchmarks 1 and 3 share this layout: a Δ scan of one target. o.key names the results
+   folder; o.chain adds the relay stage (benchmark 3), o.cross feeds both sensors to both relays (benchmark 4),
+
+/* ---------------- recurrent run ---------------- */
+const M = DATA.meta, NET = DATA.network, SP = DATA.spikes, TR = DATA.trace;
+const CELLS = ["T0", "T1", "T2"];
+const NODE = Object.fromEntries(NET.nodes.map(n => [n.id, n]));
+const T_END = M.sim.t_end_ns;
+const median = a => { const b = [...a].sort((x, y) => x - y), n = b.length; return n ? (n % 2 ? b[(n - 1) / 2] : (b[n / 2 - 1] + b[n / 2]) / 2) : null; };
+document.getElementById("runname").textContent = DATA.run;
+
+/* laps and period: a lap is one spike of every transponder that fires */
+const active = CELLS.filter(c => SP[c].length);
+const laps = active.length ? Math.min(...active.map(c => SP[c].length)) : 0;
+const isi = c => SP[c].slice(1).map((t, i) => t - SP[c][i]);
+const steady = active.flatMap(c => isi(c).slice(1));                   // drop the first lap (cells start at rest)
+const period = median(steady);
+const lastSpike = Math.max(0, ...active.map(c => SP[c][SP[c].length - 1]));
+const sustained = laps >= 2 && T_END - lastSpike < 2 * (period || T_END);
+
+/* every line's arrivals at its receiver, and each hop's response (arrival → receiver spike) */
+const arrivals = Object.fromEntries(Object.keys(NODE).map(k => [k, []]));
+const hops = [];
+for (const e of NET.edges) {
+  const resp = [];
+  for (const ts of SP[e.from] || []) {
+    const a = ts + e.delay_ns;
+    arrivals[e.to].push({ t: a, from: e.from });
+    const r = (SP[e.to] || []).find(t => t >= a - 1.0 && t <= a + 10);  // first spike of the receiver near the arrival
+    if (r != null) resp.push(r - a);
+  }
+  hops.push({ e, n: (SP[e.from] || []).length, hit: resp.length, resp });
+}
+
+{
+  const sec = el("section", {}, app);
+  el("h2", { text: "Summary" }, sec);
+  el("p", { class: "lead", text: (M.description && !/^Benchmark 4/.test(M.description) ? M.description + " " : "") +
+    `Simulated ${fmt(T_END, 4)} ns at dt = ${fmt(M.sim.dt_ps)} ps. ` +
+    (DATA.trials_identical ? `All ${DATA.n_trials} trials gave the same spikes (I1 drives nothing), so one is shown.`
+                           : `Trials differ by the I1 timing Δ; this page shows Δ = ${DATA.trial_delta} ns.`) }, sec);
+  tiles(sec, [
+    ["laps completed", String(laps)],
+    ["steady period (median)", period == null ? "—" : fmt(period, 4) + " ns"],
+    ["first lap (T0 → T0)", SP.T0.length > 1 ? fmt(SP.T0[1] - SP.T0[0], 4) + " ns" : "—"],
+    ["still running at the end", sustained ? "yes" : "no"],
+    ["spikes T0 / T1 / T2", CELLS.map(c => SP[c].length).join(" / ")],
+    ["simulated time", fmt(T_END, 4) + " ns"],
+    ["simulation wall time", fmt(M.sim.wall_s, 3) + " s"]]);
+}
+
+/* circle layout: transponders round a ring, sensors on the left */
+function ringPlot(parent) {
+  const W = 640, H = 360, cx = 400, cy = 180, Rr = 120, R = 24;
+  const color = { sensor: "--series-1", relay: "--series-3", target: "--series-2" };
+  const pos = {};
+  const tr = NET.nodes.filter(n => n.role !== "sensor"), se = NET.nodes.filter(n => n.role === "sensor");
+  tr.forEach((n, i) => { const a = -Math.PI / 2 + 2 * Math.PI * i / tr.length; pos[n.id] = { x: cx + Rr * Math.cos(a), y: cy + Rr * Math.sin(a) }; });
+  se.forEach((n, i) => pos[n.id] = { x: 80, y: cy + (i - (se.length - 1) / 2) * 140 });
+  legend(parent, [...new Set(NET.nodes.map(n => n.role))].map(r => ({ name: r, color: color[r] || "--ref" })));
+  const svg = el("svg:svg", { viewBox: `0 0 ${W} ${H}`, role: "img",
+    "aria-label": "Network: " + NET.edges.map(e => `${e.from} to ${e.to}, ${fmt(e.delay_ns)} ns`).join("; ") }, parent);
+  const mk = el("svg:marker", { id: "ringarrow", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, el("svg:defs", {}, svg));
+  el("svg:path", { d: "M0,0 L10,5 L0,10 z", style: "fill: var(--text-secondary)" }, mk);
+  const both = new Set(NET.edges.map(e => e.from + ">" + e.to));
+  const labels = el("svg:g", {}, svg);
+  for (const e of NET.edges) {
+    const a = pos[e.from], b = pos[e.to], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), ux = dx / d, uy = dy / d;
+    const bend = both.has(e.to + ">" + e.from) ? 28 : (NODE[e.from].role !== "sensor" && NODE[e.to].role !== "sensor" ? 18 : 0);
+    const mx = (a.x + b.x) / 2 - uy * bend, my = (a.y + b.y) / 2 + ux * bend;       // bow outward so the ring reads as a loop
+    const x1 = a.x + ux * R, y1 = a.y + uy * R, x2 = b.x - ux * (R + 2), y2 = b.y - uy * (R + 2);
+    const path = el("svg:path", { d: `M${x1},${y1} Q${mx},${my} ${x2},${y2}`, fill: "none", style: "stroke: var(--text-secondary); stroke-width: 1.5", "marker-end": "url(#ringarrow)" }, svg);
+    const hit = el("svg:path", { d: `M${x1},${y1} Q${mx},${my} ${x2},${y2}`, fill: "none", style: "stroke: transparent; stroke-width: 14" }, svg);
+    const lx = 0.25 * x1 + 0.5 * mx + 0.25 * x2, ly = 0.25 * y1 + 0.5 * my + 0.25 * y2;
+    const lab = el("svg:text", { x: lx, y: ly + 4, "text-anchor": "middle", style: "fill: var(--text-primary)", text: `${fmt(e.delay_ns)} ns` }, labels);
+    const bb = lab.getBBox();
+    labels.insertBefore(el("svg:rect", { x: bb.x - 3, y: bb.y - 1, width: bb.width + 6, height: bb.height + 2, rx: 3, style: "fill: var(--surface-1)" }), lab);
+    hit.addEventListener("mousemove", ev => { path.style.strokeWidth = 2.5; showTip(ev, `<b>${e.from} → ${e.to}</b><br>line delay ${fmt(e.delay_ns, 4)} ns<br>transport delay D = ${fmt(e.transport_delay_ns, 4)} ns`); });
+    hit.addEventListener("mouseleave", () => { path.style.strokeWidth = 1.5; hideTip(); });
+  }
+  svg.appendChild(labels);
+  for (const n of NET.nodes) {
+    const p = pos[n.id], c = n.cell || {}, g = el("svg:g", {}, svg);
+    const ring = el("svg:circle", { cx: p.x, cy: p.y, r: R, style: `fill: var(--surface-1); stroke: var(${color[n.role] || "--ref"}); stroke-width: 2.5` }, g);
+    el("svg:text", { x: p.x, y: p.y + 5, "text-anchor": "middle", style: "fill: var(--text-primary); font-size: 14px; font-weight: 600", text: n.id }, g);
+    const below = p.y >= cy - 1 || n.role === "sensor";
+    el("svg:text", { x: p.x, y: below ? p.y + R + 16 : p.y - R - 8, "text-anchor": "middle", text: `${n.role} · ${(SP[n.id] || []).length} spikes` }, g);
+    g.addEventListener("mousemove", ev => { ring.style.strokeWidth = 4;
+      showTip(ev, `<b>${n.id}</b> · ${n.role}` + (n.stimulus ? `<br>${n.stimulus}` : "") +
+        `<br>Ib1 ${fmt(c.Ib1_uA)} µA (I1_sw ${fmt(c.I1_sw_uA)})<br>Ib2 ${fmt(c.Ib2_uA)} µA (I2_sw ${fmt(c.I2_sw_uA)})<br>output split ${fmt(c.split)}`); });
+    g.addEventListener("mouseleave", () => { ring.style.strokeWidth = 2.5; hideTip(); });
+  }
+}
+
+/* spike raster over the whole run */
+function raster(parent, rows) {
+  const W = 640, rowH = 34, m = { l: 44, r: 16, t: 6, b: 38 }, H = m.t + m.b + rowH * rows.length;
+  const svg = el("svg:svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Spike raster" }, parent);
+  const X = v => m.l + v / T_END * (W - m.l - m.r);
+  const g = el("svg:g", { class: "axis" }, svg);
+  for (const t of niceTicks(0, T_END, 10)) {
+    el("svg:line", { x1: X(t), x2: X(t), y1: m.t, y2: H - m.b, class: "gridl" }, g);
+    el("svg:text", { x: X(t), y: H - m.b + 16, "text-anchor": "middle", text: fmt(t, 4) }, g);
+  }
+  el("svg:text", { x: (m.l + W - m.r) / 2, y: H - 4, "text-anchor": "middle", text: "time (ns)" }, g);
+  const col = { sensor: "--series-1", relay: "--series-3", target: "--series-2" };
+  rows.forEach((id, j) => {
+    const y = m.t + j * rowH + rowH / 2;
+    el("svg:text", { x: m.l - 8, y: y + 4, "text-anchor": "end", style: "fill: var(--text-primary); font-weight: 600", text: id }, svg);
+    el("svg:line", { x1: m.l, x2: W - m.r, y1: y, y2: y, class: "gridl" }, svg);
+    (SP[id] || []).forEach((t, k) => {
+      const tick = el("svg:line", { x1: X(t), x2: X(t), y1: y - 11, y2: y + 11, stroke: `var(${col[NODE[id].role] || "--ref"})`, "stroke-width": 3, "stroke-linecap": "round" }, svg);
+      const hit = el("svg:rect", { x: X(t) - 5, y: y - 13, width: 10, height: 26, fill: "transparent" }, svg);
+      hit.addEventListener("mousemove", ev => showTip(ev, `<b>${id}</b> spike ${k + 1}<br>t = ${fmt(t, 5)} ns` + (k ? `<br>since previous: ${fmt(t - SP[id][k - 1], 4)} ns` : "")));
+      hit.addEventListener("mouseleave", hideTip);
+    });
+  });
+}
+
+{
+  const sec = el("section", {}, app);
+  el("h2", { text: "Circuit" }, sec);
+  const g = el("div", { class: "grid2" }, sec);
+  const c1 = el("div", { class: "card" }, g);
+  el("h3", { text: "Network" }, c1);
+  el("div", { class: "note", text: "Transponders on a ring, sensors on the left. Hover a cell or a line for details." }, c1);
+  ringPlot(c1);
+  const c2 = el("div", { class: "card" }, g);
+  el("h3", { text: "Delay table (ns)" }, c2);
+  el("div", { class: "note", text: "Row = from, column = to; — = no line. This is ADJACENCY_NS in the run's script." }, c2);
+  const ids = M.adjacency ? M.adjacency.ids : NET.nodes.map(n => n.id);
+  const A = M.adjacency ? M.adjacency.delays_ns : ids.map(f => ids.map(t => (NET.edges.find(e => e.from === f && e.to === t) || {}).delay_ns || 0));
+  const tb = el("table", { class: "adj" }, c2);
+  const hr = el("tr", {}, el("thead", {}, tb)); el("th", { class: "l", text: "from \\ to" }, hr); ids.forEach(i => el("th", { text: i }, hr));
+  const body = el("tbody", {}, tb);
+  A.forEach((r, i) => { const tr = el("tr", {}, body); el("th", { class: "l", text: ids[i] }, tr); r.forEach(v => el("td", { text: v > 0 ? fmt(v, 4) : "—" }, tr)); });
+  el("h3", { text: "Cells", style: "margin-top:14px" }, c2);
+  const ct = el("table", {}, c2);
+  const h2 = el("tr", {}, el("thead", {}, ct)); ["cell", "Ib1 / I1_sw", "Ib2 / I2_sw", "output margin", "split"].forEach(x => el("th", { text: x }, h2));
+  const b2 = el("tbody", {}, ct);
+  for (const n of NET.nodes) { const c = n.cell, tr = el("tr", {}, b2);
+    [n.id, `${fmt(c.Ib1_uA)} / ${fmt(c.I1_sw_uA)} µA`, `${fmt(c.Ib2_uA)} / ${fmt(c.I2_sw_uA)} µA`, `${fmt(c.I2_sw_uA - c.Ib2_uA, 3)} µA`, fmt(c.split)].forEach(x => el("td", { text: x }, tr)); }
+}
+
+{
+  const sec = el("section", {}, app);
+  el("h2", { text: "Activity over the whole run" }, sec);
+  const c = el("div", { class: "card" }, sec);
+  el("h3", { text: "Spike raster" }, c);
+  el("div", { class: "note", text: "Each tick is a click of that cell's output nTron (sensors: their forced firing). Hover a tick for its time." }, c);
+  raster(c, ["I0", "I1", ...CELLS].filter(id => NODE[id] && (NODE[id].role !== "sensor" || SP[id].length)));
+
+  const g = el("div", { class: "grid2" }, sec);
+  const c1 = el("div", { class: "card" }, g);
+  el("h3", { text: "Interval between spikes, lap by lap" }, c1);
+  el("div", { class: "note", text: "Time from each spike to the same cell's next one. A flat line is a steady loop; a rising one is slowing down." }, c1);
+  const cols = { T0: "--series-3", T1: "--series-1", T2: "--series-2" };
+  const ser = active.map(cc => ({ name: cc, color: cols[cc], markers: true, pts: isi(cc).map((v, i) => [i + 1, v]) }));
+  legend(c1, ser.map(s => ({ name: s.name, color: s.color })));
+  if (ser.some(s => s.pts.length)) lineChart(c1, { series: ser, xlabel: "lap (n → n+1)", xname: "lap", ylabel: "ns", yunit: " ns", ymin: 0 });
+  else el("div", { class: "note", text: "No cell spiked twice." }, c1);
+
+  const c2 = el("div", { class: "card" }, g);
+  el("h3", { text: "Each line: pulses sent and response time" }, c2);
+  el("div", { class: "note", text: "Response = receiver's output spike minus the pulse's arrival (half-rise) at its gate, for pulses that made the receiver fire. It can be slightly negative: the input nTron clicks on the pulse's rising edge, and when the loop still holds leftover current one click fires the output before the half-rise." }, c2);
+  const ht = el("table", {}, c2);
+  const hh = el("tr", {}, el("thead", {}, ht)); ["line", "delay", "pulses sent", "made it fire", "response min / median / max"].forEach(x => el("th", { text: x }, hh));
+  const hb = el("tbody", {}, ht);
+  for (const h of hops) { const tr = el("tr", {}, hb);
+    [`${h.e.from} → ${h.e.to}`, fmt(h.e.delay_ns, 4) + " ns", String(h.n), String(h.hit),
+     h.resp.length ? `${fmt(Math.min(...h.resp), 3)} / ${fmt(median(h.resp), 3)} / ${fmt(Math.max(...h.resp), 3)} ns` : "—"].forEach(x => el("td", { text: x }, tr)); }
+}
+
+/* state traces with a selectable time window (whole run by default) */
+{
+  const sec = el("section", {}, app);
+  el("h2", { text: "State traces" }, sec);
+  const c = el("div", { class: "card" }, sec);
+  el("div", { class: "note", text: "Input stage: the input nTron clicks when i_nw + gate crosses I1_sw. Storage loop: the output fires when the loop current crosses the output margin (I2_sw − Ib2). Dotted lines: pulse arrivals (half-rise) at that cell's gate, labelled by sender when the window is short enough." }, c);
+  const seg = el("div", { class: "seg" }, c);
+  const custom = el("div", { class: "note" }, c);
+  custom.innerHTML = `window from <input id="wa" type="number" step="1" style="width:70px"> to <input id="wb" type="number" step="1" style="width:70px"> ns <button id="wgo">show</button>`;
+  const plots = el("div", {}, c);
+  const tmaxData = TR.t[TR.t.length - 1];
+  const P = period || 15;
+  const windows = [["Whole run", 0, tmaxData], ["First 40 ns", 0, Math.min(40, tmaxData)],
+                   ["Last 40 ns", Math.max(0, tmaxData - 40), tmaxData]];
+  if (laps >= 3) windows.push([`One steady lap (${fmt(P, 3)} ns)`, SP.T0[laps - 2] - 2, Math.min(tmaxData, SP.T0[laps - 2] - 2 + P + 4)]);
+  const btns = [];
+  function draw(a, b) {
+    plots.innerHTML = "";
+    document.getElementById("wa").value = fmt(a, 4); document.getElementById("wb").value = fmt(b, 4);
+    const idx = TR.t.map((t, i) => i).filter(i => TR.t[i] >= a && TR.t[i] <= b);
+    const step = Math.max(1, Math.floor(idx.length / 2500));               // keep each line under ~2500 points
+    const ii = idx.filter((_, k) => k % step === 0);
+    for (const cell of CELLS) {
+      const n = NODE[cell], cp = n.cell;
+      const src = NET.edges.filter(e => e.to === cell).map(e => e.from).join(", ") || "nothing";
+      el("h4", { class: "cellhead", text: `${cell} · ${n.role} (driven by ${src}) · ${SP[cell].filter(t => t >= a && t <= b).length} spikes in this window` }, plots);
+      const vr = arrivals[cell].filter(r => r.t >= a && r.t <= b).map(r => ({ x: r.t, label: b - a <= 60 ? r.from : "" }));
+      const g = el("div", { class: "grid2" }, plots);
+      const hIn = el("div", {}, g), hLoop = el("div", {}, g);
+      el("h3", { text: "Input stage" }, hIn);
+      legend(hIn, [{ name: "i_nw + gate", color: "--series-1" }, { name: "gate", color: "--series-3" }, { name: "I1_sw", dash: true }]);
+      lineChart(hIn, { xlabel: "time (ns)", xname: "t", ylabel: "µA", yunit: " µA", xmin: a, xmax: b, height: 220, vrefs: vr,
+        refs: [{ y: cp.I1_sw_uA, label: "I1_sw" }],
+        series: [{ name: "i_nw + gate", color: "--series-1", pts: ii.map(i => [TR.t[i], TR[cell + "_inw"][i] + TR[cell + "_gate"][i]]) },
+                 { name: "gate", color: "--series-3", pts: ii.map(i => [TR.t[i], TR[cell + "_gate"][i]]) }] });
+      el("h3", { text: "Storage loop" }, hLoop);
+      legend(hLoop, [{ name: "loop current", color: "--series-2" }, { name: "output margin", dash: true }]);
+      lineChart(hLoop, { xlabel: "time (ns)", xname: "t", ylabel: "µA", yunit: " µA", xmin: a, xmax: b, height: 220, vrefs: vr,
+        refs: [{ y: cp.I2_sw_uA - cp.Ib2_uA, label: "output margin" }],
+        series: [{ name: "loop current", color: "--series-2", pts: ii.map(i => [TR.t[i], TR[cell + "_iloop"][i]]) }] });
+    }
+  }
+  windows.forEach(([name, a, b], k) => {
+    const bt = el("button", { type: "button", "aria-pressed": k === 0 ? "true" : "false", text: name }, seg);
+    btns.push(bt);
+    bt.addEventListener("click", () => { btns.forEach(x => x.setAttribute("aria-pressed", "false")); bt.setAttribute("aria-pressed", "true"); draw(a, b); });
+  });
+  document.getElementById("wgo").addEventListener("click", () => {
+    const a = +document.getElementById("wa").value, b = +document.getElementById("wb").value;
+    if (b > a) { btns.forEach(x => x.setAttribute("aria-pressed", "false")); draw(a, b); }
+  });
+  draw(0, tmaxData);
+}
+
+{
+  const sec = el("section", {}, app);
+  const det = el("details", {}, sec); el("summary", { text: "Spike times" }, det);
+  const t = el("table", {}, det); const hr = el("tr", {}, el("thead", {}, t)); ["cell", "spike times (ns)"].forEach(x => el("th", { class: "l", text: x }, hr));
+  const b = el("tbody", {}, t);
+  for (const id of ["I0", "I1", ...CELLS]) if (SP[id] && SP[id].length) { const tr = el("tr", {}, b); el("td", { class: "l", text: id }, tr); el("td", { class: "l", text: SP[id].map(x => fmt(x, 5)).join(", ") }, tr); }
+  const d2 = el("details", {}, sec); el("summary", { text: "Parameters and provenance" }, d2); kv(d2, M);
+  const raw = el("p", { class: "note" }, sec);
+  raw.innerHTML = `Raw data: <a href="data/${DATA.run}/summary.csv">summary.csv</a> · <a href="data/${DATA.run}/waveforms.csv">waveforms.csv</a> · <a href="data/${DATA.run}/meta.toml">meta.toml</a> · <a href="data/${DATA.run}/network.toml">network.toml</a>`;
+}
+</script>
+</body>
+</html>
