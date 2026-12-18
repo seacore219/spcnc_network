@@ -2,7 +2,7 @@
 
 Everything needed to build and run the transponder network benchmarks, gathered from three sources.
 **Every file copied from a source is byte-identical to it** (sha256 listed in `SOURCES.sha256`).
-Only sixteen files are new, and they are listed at the bottom.
+Only eighteen files are new, and they are listed at the bottom.
 
 | Folder | Source | What is in it |
 |---|---|---|
@@ -46,6 +46,9 @@ For a GPU run, add LuxCUDA to the environment, as `reservoir_scaleup/scripts/gpu
   net10.jl over delay ranges × Ib1 with heatmaps of m, χ and d2:
   `julia -t auto --project=benchmarks benchmarks/net10_sweep.jl`, then
   `uv run --python 3.12 report/make_net10_sweep_report.py results/net10_sweep public_net10_sweep`.
+- `transponder_benchmarks/report/make_d2_surface.py` + `figures/d2_surface_sigma0.6.html`: rotatable 3D surface of
+  d2 over Ib1 × delay range at one noise level (Plotly; the figure is from the fine sweep, σ = 0.6 µA, and loads
+  plotly.js from a CDN; `--inline plotly.min.js` makes an offline copy).
 - `SOURCES.sha256`: checksums of the source files the copies were checked against.
 
 ## Known limits (source files left as they are)
