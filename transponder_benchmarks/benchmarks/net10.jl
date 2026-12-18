@@ -13,7 +13,8 @@
 # draw a random graph: every node sends OUT_DEGREE lines to distinct other nodes, delays uniform in
 # [D_MIN_NS, D_MAX_NS], all gains W_GAIN. The matrices used are written to results/<name>/W.csv
 # and D.csv, with the eigenvalues of the connectivity matrix (meta.toml: spectral_radius).
-# Scale W (W_SCALE multiplies every gain) to set the largest eigenvalue.
+# Scale W (W_SCALE multiplies every gain), or set RHO to rescale W so its largest |eigenvalue| is RHO.
+# All-to-all without self-connections: OUT_DEGREE = N_NODES − 1 (with W_GAIN = 1/(N−1), or RHO = 1).
 #
 # NOISE (bias_noise.jl): Ib1 → Ib1 + ξ1 (and/or Ib2 → Ib2 + ξ2, BIAS_ON = ib1 | ib2 | both),
 # band-limited Gaussian with std σ (SIGMA_UA list, swept) and correlation time BIAS_TAU_PS.
@@ -22,7 +23,7 @@
 # Environment (defaults in brackets):
 #   N_NODES [10]  SIGMA_UA [0,0.2,0.3,0.5,0.8]  REALIZATIONS [10]  T_NS [1000]  DT_PS [5]
 #   BIAS_ON [ib1]  BIAS_TAU_PS [1000]  NOISE_SEED [1]  GRAPH_SEED [1]
-#   W_CSV, D_CSV [random graph]  OUT_DEGREE [3]  D_MIN_NS [2]  D_MAX_NS [8]  W_GAIN [1]  W_SCALE [1]
+#   W_CSV, D_CSV [random graph]  OUT_DEGREE [3]  D_MIN_NS [2]  D_MAX_NS [8]  W_GAIN [1]  W_SCALE [1]  RHO [unset]
 #   IB1 [12]  IB2 [23.2]  SPLIT [0.6]  (all nodes; I1_sw = 12.5, I2_sw = 24 µA as in the benchmarks)
 #   KICK [0]: 1 forces node 1 to fire once at 1 ns in every copy (off: noise starts everything)
 #   ACTIVE_WINDOW_NS [50]  TRACE_SIGMA [last level]  TRACE_NS [300]  OUT_NAME [net10]
@@ -68,6 +69,11 @@ else
     Dm .= round.(Dm; digits = 3)
 end
 W .*= envnum("W_SCALE", 1.0)
+if haskey(ENV, "RHO")                                  # rescale W so its largest |eigenvalue| is RHO
+    r0 = maximum(abs, eigvals(permutedims(W)))
+    r0 > 0 || error("W has spectral radius 0; cannot rescale")
+    W .*= envnum("RHO", 1.0) / r0
+end
 all((W .> 0) .== (Dm .> 0)) || error("every line needs both a gain (W > 0) and a delay (D > 0), and vice versa")
 ev = eigvals(permutedims(W))          # connectivity as receiver × sender
 rho = maximum(abs, ev)
@@ -175,7 +181,7 @@ write_meta(dir, Dict(
     "graph" => haskey(ENV, "W_CSV") ? Dict("W_csv" => ENV["W_CSV"], "D_csv" => ENV["D_CSV"]) :
         Dict("random_seed" => envint("GRAPH_SEED", 1), "out_degree" => envint("OUT_DEGREE", 3),
              "d_min_ns" => envnum("D_MIN_NS", 2.0), "d_max_ns" => envnum("D_MAX_NS", 8.0), "gain" => envnum("W_GAIN", 1.0)),
-    "w_scale" => envnum("W_SCALE", 1.0),
+    "w_scale" => envnum("W_SCALE", 1.0), "rho_target" => haskey(ENV, "RHO") ? envnum("RHO", 1.0) : "unset",
     "noise" => Dict("on" => BIAS_ON, "tau_ps" => envnum("BIAS_TAU_PS", 1000.0), "seed" => envint("NOISE_SEED", 1),
                     "kind" => "band-limited Gaussian (OU) bias-current noise, std sigma, independent per node/bias/realization"),
     "trace" => Dict("sigma_uA" => SIGMAS[tsi], "realization" => 1, "t_ns" => ntr * probe_every * DT / 1000),

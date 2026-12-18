@@ -410,7 +410,7 @@ const scol = i => SERIES[i % SERIES.length].startsWith("--") ? SERIES[i % SERIES
   for (let i = 0; i < NN; i++) { const tr = el("tr", {}, bd); el("th", { class: "l", text: `N${i + 1}` }, tr);
     for (let j = 0; j < NN; j++) el("td", { text: W[i][j] > 0 ? `${fmt(W[i][j], 3)} / ${fmt(Dm[i][j], 3)}` : "—", style: "font-size:11px" }, tr); }
   el("h3", { text: "Eigenvalues of W", style: "margin-top:14px" }, c2);
-  el("div", { class: "note", text: `Largest |λ| = ${fmt(M.spectral_radius, 5)}. Set W_SCALE = 1/${fmt(M.spectral_radius / M.w_scale, 5)} for |λ|max = 1.` }, c2);
+  el("div", { class: "note", text: `Largest |λ| = ${fmt(M.spectral_radius, 5)}` + (M.rho_target !== "unset" ? ` (W rescaled to RHO = ${fmt(M.rho_target, 4)}).` : `. Run with RHO=1 (or W_SCALE = ${fmt(1 / M.spectral_radius, 5)}) for |λ|max = 1.`) }, c2);
   const ev = M.eigenvalues_re.map((re, i) => [re, M.eigenvalues_im[i]]);
   const es = el("svg:svg", { viewBox: "0 0 300 300", style: "max-width:300px" }, c2);
   const sc = 130 / Math.max(1.05, M.spectral_radius * 1.05), ox = 150, oy = 150;
