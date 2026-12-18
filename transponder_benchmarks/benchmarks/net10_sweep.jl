@@ -15,6 +15,10 @@
 #   SWEEP_NAME [net10_sweep]
 #   SWEEP_D    ["4-10,8-20,12-30,16-40,8-40"]   delay ranges min-max, ns
 #   SWEEP_IB1  [11.55,11.575,...,11.9]          Ib1 values, µA
+#   MAX_HOURS  [5.5]  time budget: a point is started only if it should end within the budget (by the
+#              slowest point so far, +10%), so the sweep stops cleanly, never mid-point; rerun to continue.
+# Points run coarse to fine (every 4th Ib1 for all delay ranges first, then the ones between), so a sweep
+# stopped by the budget still covers the whole grid evenly.
 # and, passed to net10.jl, with these sweep defaults: OUT_DEGREE [9] RHO [1] SIGMA_UA [0.5,0.6,0.7,0.8,1.0]
 # REALIZATIONS [10] T_NS [5000] TRACE_NS [100]; anything else net10.jl reads (IB2, BIN_NS, D2_ORDER, …).
 
@@ -31,7 +35,10 @@ const ROOT = abspath(get(ENV, "BENCH_RESULTS", joinpath(@__DIR__, "..", "results
 const SDIR = joinpath(ROOT, SNAME); mkpath(SDIR)
 fmt(x) = replace(@sprintf("%g", x), "." => "p")
 pointname(dmin, dmax, ib) = "d$(fmt(dmin))-$(fmt(dmax))_ib1_$(fmt(ib))"
-grid = [(dmin, dmax, ib) for (dmin, dmax) in DR for ib in IBS]
+level(j) = j % 4 == 1 ? 0 : j % 2 == 1 ? 1 : 2            # coarse to fine over Ib1 (j counts from 1)
+grid = [(dmin, dmax, IBS[j]) for l in 0:2 for (dmin, dmax) in DR for j in eachindex(IBS) if level(j) == l]
+const BUDGET_S = 3600 * parse(Float64, get(ENV, "MAX_HOURS", "5.5"))
+slowest = 0.0
 
 function gather()
     header = nothing; lines = String[]
@@ -46,12 +53,16 @@ function gather()
     open(io -> (println(io, header); foreach(l -> println(io, l), lines)), joinpath(SDIR, "sweep.csv"), "w")
 end
 
-@info "net10 sweep" points = length(grid) delay_ranges = DR ib1 = IBS sigmas = ENV["SIGMA_UA"] realizations = ENV["REALIZATIONS"] T_ns = ENV["T_NS"] threads = Threads.nthreads() out = SDIR
+@info "net10 sweep" budget_h = BUDGET_S / 3600 points = length(grid) delay_ranges = DR ib1 = IBS sigmas = ENV["SIGMA_UA"] realizations = ENV["REALIZATIONS"] T_ns = ENV["T_NS"] threads = Threads.nthreads() out = SDIR
 t0 = time(); ndone = 0
 for (n, (dmin, dmax, ib)) in enumerate(grid)
     name = pointname(dmin, dmax, ib)
     if isfile(joinpath(SDIR, name, "per_sigma.csv"))
         @info "[$n/$(length(grid))] $name already done, skipped"; continue
+    end
+    if time() - t0 + 1.1 * slowest > BUDGET_S
+        @warn @sprintf("time budget MAX_HOURS reached after %.2f h: stopping before %s. Rerun the same command to continue.", (time() - t0) / 3600, name)
+        break
     end
     ENV["D_MIN_NS"] = string(dmin); ENV["D_MAX_NS"] = string(dmax); ENV["IB1"] = string(ib)
     ENV["OUT_NAME"] = joinpath(SNAME, name)
@@ -60,11 +71,12 @@ for (n, (dmin, dmax, ib)) in enumerate(grid)
     Core.eval(m, :(include(p) = Base.include($m, p)))
     Base.include(m, joinpath(@__DIR__, "net10.jl"))
     global ndone += 1
+    global slowest = max(slowest, time() - ts)
     gather()
     left = count(p -> !isfile(joinpath(SDIR, pointname(p...), "per_sigma.csv")), grid)
-    eta = (time() - t0) / ndone * left
+    eta = min((time() - t0) / ndone * left, max(0, BUDGET_S - (time() - t0)))
     @info @sprintf("[%d/%d] %s done in %.0f s; %d left, about %.1f h to go (finish ≈ %s)", n, length(grid), name,
                    time() - ts, left, eta / 3600, Dates.format(now() + Second(round(Int, eta)), "HH:MM"))
 end
 gather()
-@info "sweep finished" summary = joinpath(SDIR, "sweep.csv")
+@info "sweep ended" summary = joinpath(SDIR, "sweep.csv")
