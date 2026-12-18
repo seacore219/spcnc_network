@@ -93,7 +93,8 @@ const M=[["branching_ratio","Branching ratio m (causal)",1],["susceptibility","S
 ["susceptibility_norm","Susceptibility χ/⟨ρ⟩",0],["d2","d2 (0 = critical)",0],["mean_rho","Mean activity ⟨ρ⟩",0],
 ["frac_spontaneous","Fraction of spikes spontaneous",0],["mean_avalanche_size","Mean avalanche size",0],
 ["max_avalanche_size","Largest avalanche",0],["spikes_per_node_per_ns","Spikes per node per ns",0],
-["frac_time_active","Fraction of time active",0]];
+["frac_time_active","Fraction of time active",0],
+["frac_active_at_end","Runs still active at the end (self-sustained)",0],["median_burst_ns","Median burst length (ns)",0]];
 const rows=DATA.rows,S=DATA.settings;
 const uniq=a=>[...new Set(a)].sort((x,y)=>x-y);
 const sigs=uniq(rows.map(r=>r.sigma_uA)),ibs=uniq(rows.map(r=>r.ib1_uA));
