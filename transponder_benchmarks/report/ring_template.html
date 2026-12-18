@@ -364,7 +364,8 @@ for (const e of NET.edges) {
   el("p", { class: "lead", text: (M.description && !/^Benchmark 4/.test(M.description) ? M.description + " " : "") +
     `Simulated ${fmt(T_END, 4)} ns at dt = ${fmt(M.sim.dt_ps)} ps. ` +
     (DATA.trials_identical ? `All ${DATA.n_trials} trials gave the same spikes (I1 drives nothing), so one is shown.`
-                           : `Trials differ by the I1 timing Δ; this page shows Δ = ${DATA.trial_delta} ns.`) }, sec);
+                           : `The ${DATA.n_trials} trials differ` + (DATA.noise ? " (each has its own noise realization)" : " (I1 timing Δ)") + `; this page shows the first, Δ = ${DATA.trial_delta} ns.`) +
+    (DATA.noise ? ` Noise: Gaussian input-gate current on ${DATA.noise.cells.join(", ")}, σ = ${DATA.noise.sigma_uA} µA, correlation time τ = ${DATA.noise.tau_ps} ps, seed ${DATA.noise.seed}.` : "") }, sec);
   tiles(sec, [
     ["laps completed", String(laps)],
     ["steady period (median)", period == null ? "—" : fmt(period, 4) + " ns"],

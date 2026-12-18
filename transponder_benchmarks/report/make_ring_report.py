@@ -58,7 +58,8 @@ def main():
 
     data = {"meta": meta, "network": net, "spikes": spikes, "trace": trace,
             "trial_delta": pick, "n_trials": len(summary), "trials_identical": same,
-            "run": run.name}
+            "run": run.name,
+            "noise": tomllib.loads((run / "noise.toml").read_text()) if (run / "noise.toml").exists() else None}
     page = (ROOT / "ring_template.html").read_text().replace(
         "/*__DATA__*/null", json.dumps(data, separators=(",", ":")).replace("</", "<\\/"))
     out.mkdir(parents=True, exist_ok=True)

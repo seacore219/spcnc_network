@@ -2,4 +2,4 @@ benchmarks/Manifest.toml
 Manifest.toml
 results/
 .julia/
-public_ring/
+public_ring*/
