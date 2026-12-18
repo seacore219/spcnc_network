@@ -5,7 +5,10 @@
 # all packed into ONE DeviceReservoir (one vectorized simulation, CPU or GPU):
 #   kicked — sensor I0 fires once at t0 = 1 ns and starts a pulse circulating: does noise kill it?
 #   silent — no kick: does noise ignite activity from silence?
-# NOISE=gauss (default): x_{t+1} = φ(W x_t + I_t + ξ_t), ξ_t ~ N(0, σ² I). Every step every T node
+# NOISE=bias (default): the bias currents of every T node fluctuate, Ib1 → Ib1 + ξ1, Ib2 → Ib2 + ξ2
+# (bias_noise.jl): band-limited Gaussian, std SIGMA_UA, correlation time BIAS_TAU_PS [1000];
+# BIAS_ON [both|ib1|ib2] picks which bias. Independent per node and per bias.
+# NOISE=gauss: x_{t+1} = φ(W x_t + I_t + ξ_t), ξ_t ~ N(0, σ² I). Every step every T node
 # gets an independent Gaussian gate current ξ of std SIGMA_UA, added to the delayed network input.
 # Per-step white noise: its effect depends on DT_PS, so compare σ only at the same dt.
 # NOISE=forced: at every timestep, with probability p (per ps, times dt), ONE of T0, T1, T2 — redrawn
@@ -16,7 +19,7 @@
 #     P_PS="0,1e-5,1e-4" REALIZATIONS=20 T_NS=2000 julia -t 4 --project=benchmarks benchmarks/ring_noise_sweep.jl
 #
 # Environment (defaults in brackets):
-#   NOISE [gauss|forced]   SIGMA_UA [0,0.04,0.06,0.08,0.09,0.1,0.11,0.12,0.14,0.17,0.2] (gauss)
+#   NOISE [bias|gauss|forced]   SIGMA_UA [bias: 0,0.05,0.1,0.15,0.2,0.25,0.3,0.4; gauss: 0,0.04,…,0.2]
 #   P_PS [0,1e-6,3e-6,1e-5,3e-5,1e-4,3e-4,1e-3] forced fires per ps per ring (forced)
 #   REALIZATIONS [20]   T_NS [2000]   DT_PS [1]   NOISE_SEED [1]
 #   ACTIVE_WINDOW_NS [50]: a gap longer than this between T spikes = silent
@@ -32,12 +35,15 @@ include("common.jl")
 using Random: Xoshiro, randn!
 
 envlist(k, default) = haskey(ENV, k) ? parse.(Float64, split(ENV[k], ",")) : default
-const NOISE  = get(ENV, "NOISE", "gauss")              # "gauss" (default) or "forced"
-NOISE in ("gauss", "forced") || error("NOISE must be gauss or forced")
-const LEVEL  = NOISE == "gauss" ? "sigma_uA" : "p_per_ps"
-const SIGMAS = NOISE == "gauss" ?                       # the swept noise level: σ (µA) or p (per ps)
-    envlist("SIGMA_UA", [0.0, 0.04, 0.06, 0.08, 0.09, 0.1, 0.11, 0.12, 0.14, 0.17, 0.2]) :
-    envlist("P_PS", [0.0, 1e-6, 3e-6, 1e-5, 3e-5, 1e-4, 3e-4, 1e-3])
+const NOISE  = get(ENV, "NOISE", "bias")               # "bias" (default), "gauss" or "forced"
+NOISE in ("bias", "gauss", "forced") || error("NOISE must be bias, gauss or forced")
+const LEVEL  = NOISE == "forced" ? "p_per_ps" : "sigma_uA"
+const SIGMAS = NOISE == "bias"  ? envlist("SIGMA_UA", [0.0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4]) :
+               NOISE == "gauss" ? envlist("SIGMA_UA", [0.0, 0.04, 0.06, 0.08, 0.09, 0.1, 0.11, 0.12, 0.14, 0.17, 0.2]) :
+                                  envlist("P_PS", [0.0, 1e-6, 3e-6, 1e-5, 3e-5, 1e-4, 3e-4, 1e-3])
+const BIAS_TAU = envnum("BIAS_TAU_PS", 1000.0)
+const BIAS_ON  = get(ENV, "BIAS_ON", "both")           # both | ib1 | ib2
+include("bias_noise.jl")
 const R      = envint("REALIZATIONS", 20)
 const T_NS   = envnum("T_NS", 2000.0)
 const DT     = envnum("DT_PS", 1.0)
@@ -70,7 +76,7 @@ for (k, (si, cond, _)) in enumerate(copies)
         push!(src, o + a); push!(dst, o + b); push!(D, 1000d - CELLS[a].t_lead)
     end
     cond === :kicked && (push!(fc, o + 1); push!(ft, T0_PS))
-    NOISE == "gauss" && (length(sig) < o + m && resize!(sig, o + m); sig[o+1] = 0; sig[o+2:o+4] .= SIGMAS[si])
+    NOISE != "forced" && (length(sig) < o + m && resize!(sig, o + m); sig[o+1] = 0; sig[o+2:o+4] .= SIGMAS[si])
     pz = SIGMAS[si]                                     # noise events: one per step with prob. p·dt
     if NOISE == "forced" && pz > 0
         n = -1
@@ -95,7 +101,11 @@ function gauss_drive(sig, seed)
     return t -> (randn!(rng, ξ); ξ .* sig)
 end
 drive = NOISE == "gauss" ? gauss_drive(sig, envint("NOISE_SEED", 1)) : nothing
-t_wall = @elapsed out = reservoir_simulate(res, nsteps; drive = drive, forced = (fc, ft), device = dev)
+t_wall = @elapsed out = NOISE == "bias" ?
+    reservoir_simulate_bias_noise(res, nsteps; sigma1 = BIAS_ON == "ib2" ? 0 .* sig : sig,
+                                  sigma2 = BIAS_ON == "ib1" ? 0 .* sig : sig, tau_ps = BIAS_TAU,
+                                  seed = envint("NOISE_SEED", 1), forced = (fc, ft), device = dev) :
+    reservoir_simulate(res, nsteps; drive = drive, forced = (fc, ft), device = dev)
 @info @sprintf("simulated %d copies × %.0f ns in %.1f s", K, T_NS, t_wall)
 
 # ---- analysis ----------------------------------------------------------------
@@ -172,7 +182,7 @@ for (si, σ) in enumerate(SIGMAS)
 end
 
 dir = outdir(NAME)
-write_csv(joinpath(dir, NOISE == "gauss" ? "per_sigma.csv" : "per_p.csv"),
+write_csv(joinpath(dir, NOISE == "forced" ? "per_p.csv" : "per_sigma.csv"),
           [LEVEL, "realizations", "kicked_alive_at_end", "kicked_median_death_ns", "death_rate_per_us",
            "silent_ignited", "silent_took_off", "silent_active_at_end", "silent_median_ignition_ns", "ignition_rate_per_us",
            "spike_rate_vs_clean_ring", "lap_period_median_ns", "lap_period_cv"], per)
@@ -183,9 +193,11 @@ write_meta(dir, Dict(
     "benchmark" => NAME,
     "description" => (NOISE == "gauss" ? "Gaussian input-noise" : "Forced-firing noise") * " sweep of the 3-transponder ring: kicked copies (does noise kill it?) and silent copies (does noise start it?).",
     LEVEL => SIGMAS, "noise_events" => length(forced_noise), "realizations" => R, "T_ns" => T_NS, "dt_ps" => DT, "wall_s" => t_wall,
-    "noise" => Dict("kind" => NOISE == "gauss" ?
+    "noise" => Dict("kind" => NOISE == "bias" ?
+        "bias-current noise (bias_noise.jl): Ib1 -> Ib1 + xi1, Ib2 -> Ib2 + xi2 on every T node, band-limited Gaussian (OU), std sigma, correlation time tau_ps; on = " * BIAS_ON :
+        NOISE == "gauss" ?
         "x_{t+1} = phi(W x_t + I_t + xi_t), xi_t ~ N(0, sigma^2 I): i.i.d. Gaussian gate current on every T node, every step (white, per-step; depends on dt)" :
-        "forced firing: each timestep, with probability p*dt, one of T0/T1/T2 (uniform) is forced to fire", "seed" => envint("NOISE_SEED", 1)),
+        "forced firing: each timestep, with probability p*dt, one of T0/T1/T2 (uniform) is forced to fire", "seed" => envint("NOISE_SEED", 1), "tau_ps" => BIAS_TAU),
     "active_window_ns" => WIN,
     "lines_ns" => Dict("I0->T0" => KICK_NS, "T0->T1" => RING_NS, "T1->T2" => RING_NS, "T2->T0" => RING_NS),
     "relay" => cell_params(relay), "target" => cell_params(target), "sensor" => cell_params(SENSOR),
