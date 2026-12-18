@@ -3,3 +3,4 @@ Manifest.toml
 results/
 .julia/
 public_ring*/
+public_net10*/

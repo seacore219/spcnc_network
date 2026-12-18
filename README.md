@@ -2,7 +2,7 @@
 
 Everything needed to build and run the transponder network benchmarks, gathered from three sources.
 **Every file copied from a source is byte-identical to it** (sha256 listed in `SOURCES.sha256`).
-Only ten files are new, and they are listed at the bottom.
+Only thirteen files are new, and they are listed at the bottom.
 
 | Folder | Source | What is in it |
 |---|---|---|
@@ -37,6 +37,8 @@ For a GPU run, add LuxCUDA to the environment, as `reservoir_scaleup/scripts/gpu
   Gaussian input noise x_{t+1} = φ(W x_t + I_t + ξ_t) (NOISE=gauss) or forced firing of one random T node (NOISE=forced), kicked vs silent copies in one batched simulation.
 - `transponder_benchmarks/benchmarks/bias_noise.jl`: noisy Ib1/Ib2 (band-limited Gaussian) via its own copy of
   reservoir_simulate's loop, calling the package's cell_step unchanged.
+- `transponder_benchmarks/benchmarks/net10.jl` + `report/make_net10_report.py` + `report/net10_template.html`: N-node
+  (default 10) transponder network on any weighted delay graph (W, D matrices), bias noise, no initial pulse, with its report.
 - `SOURCES.sha256`: checksums of the source files the copies were checked against.
 
 ## Known limits (source files left as they are)
