@@ -2,7 +2,7 @@
 
 Everything needed to build and run the transponder network benchmarks, gathered from three sources.
 **Every file copied from a source is byte-identical to it** (sha256 listed in `SOURCES.sha256`).
-Only thirteen files are new, and they are listed at the bottom.
+Only sixteen files are new, and they are listed at the bottom.
 
 | Folder | Source | What is in it |
 |---|---|---|
@@ -40,6 +40,12 @@ For a GPU run, add LuxCUDA to the environment, as `reservoir_scaleup/scripts/gpu
 - `transponder_benchmarks/benchmarks/net10.jl` + `report/make_net10_report.py` + `report/net10_template.html`: N-node
   (default 10) transponder network on any weighted delay graph (W, D matrices), bias noise, no initial pulse, RHO= rescaling to a target spectral radius, causal branching ratio and
   avalanche sizes, with its report. Example: `OUT_DEGREE=9 RHO=1 D_MIN_NS=8 D_MAX_NS=20 IB1=11.6 julia -t 4 --project=benchmarks benchmarks/net10.jl`.
+- `transponder_benchmarks/benchmarks/criticality.jl`: susceptibility (χ = N·Var(ρ), χ/⟨ρ⟩) and d2 (port of
+  calc_d2v1_loc from the Hengen lab's test_d2_crt.py, checked against it to 1e-15) of the population activity.
+- `transponder_benchmarks/benchmarks/net10_sweep.jl` + `report/make_net10_sweep_report.py`: long, resumable sweep of
+  net10.jl over delay ranges × Ib1 with heatmaps of m, χ and d2:
+  `julia -t auto --project=benchmarks benchmarks/net10_sweep.jl`, then
+  `uv run --python 3.12 report/make_net10_sweep_report.py results/net10_sweep public_net10_sweep`.
 - `SOURCES.sha256`: checksums of the source files the copies were checked against.
 
 ## Known limits (source files left as they are)

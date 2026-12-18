@@ -29,12 +29,15 @@
 #   ACTIVE_WINDOW_NS [50]  TRACE_SIGMA [last level]  TRACE_NS [300]  OUT_NAME [net10]
 #
 # Branching ratio and avalanches: see "causal attribution" below (CAUSE_PRE_NS [1], CAUSE_POST_NS [3]).
+# Susceptibility χ = N·Var(ρ), χ_norm = N·Var(ρ)/⟨ρ⟩ and d2 (AR order D2_ORDER [10]) of the population
+# activity ρ in bins of BIN_NS [2]: see criticality.jl. Per realization, then mean (and sd) over realizations.
 # Writes results/<OUT_NAME>/: per_sigma.csv, avalanches.csv, activity.csv, spikes.csv, W.csv, D.csv,
 # network.toml, traces.csv (one realization, the TRACE_SIGMA level, first TRACE_NS), meta.toml.
 # Report: uv run --python 3.12 report/make_net10_report.py results/net10 public_net10
 
 include("common.jl")
 include("bias_noise.jl")
+include("criticality.jl")
 using LinearAlgebra: eigvals
 using Random: Xoshiro, randperm
 
@@ -169,6 +172,23 @@ for (si, σ) in enumerate(SIGMAS)
     bstats[si] = (nsp_ok > 0 ? nk / nsp_ok : NaN, ntot > 0 ? nroot / ntot : NaN, nroot)
 end
 
+const BIN = envnum("BIN_NS", 2.0); const D2ORD = envint("D2_ORDER", 10)
+mean_(v) = isempty(v) ? NaN : sum(v) / length(v)
+sd_(v) = length(v) < 2 ? NaN : (m = mean_(v); sqrt(sum(x -> (x - m)^2, v) / (length(v) - 1)))
+cstats = Dict{Int, NTuple{6, Float64}}()
+for si in eachindex(SIGMAS)
+    rh, ch, cn, d2s = Float64[], Float64[], Float64[], Float64[]
+    for k in 1:K
+        copies[k][1] == si || continue
+        sel = [(t / 1000, rr + 1) for (q, rr, t) in ((divrem(Int(i) - 1, NN)..., tt) for (i, tt) in zip(out.spike_index, out.spike_time)) if q + 1 == k]
+        ρ = pop_activity(first.(sel), last.(sel), NN, T_NS, BIN)
+        push!(rh, mean_(ρ))
+        c, c2 = susceptibility(ρ, NN); isnan(c) || (push!(ch, c); push!(cn, c2))
+        d = d2v1(ρ, D2ORD); isnan(d) || push!(d2s, d)
+    end
+    cstats[si] = (mean_(rh), mean_(ch), mean_(cn), mean_(d2s), sd_(d2s), length(d2s))
+end
+
 per = Any[]; act = Any[]
 tgrid = collect(0.0:WIN:T_NS - WIN)
 for (si, σ) in enumerate(SIGMAS)
@@ -185,7 +205,7 @@ for (si, σ) in enumerate(SIGMAS)
                 active_T / (T_NS * length(ks)), nsp / (NN * T_NS * length(ks)),
                 active_T > 0 ? nsp / NN / active_T : NaN, bstats[si][1], bstats[si][2], bstats[si][3],
                 (sz = [a[4] for a in aval_rows if a[1] == σ]; isempty(sz) ? NaN : sum(sz) / length(sz)),
-                (sz = [a[4] for a in aval_rows if a[1] == σ]; isempty(sz) ? 0 : maximum(sz))))
+                (sz = [a[4] for a in aval_rows if a[1] == σ]; isempty(sz) ? 0 : maximum(sz)), cstats[si]...))
     for t in tgrid
         a = count(k -> any(x -> t <= x < t + WIN, spk[k]), ks) / length(ks)
         rate = sum(k -> count(x -> t <= x < t + WIN, spk[k]), ks) / (NN * WIN * length(ks))
@@ -198,7 +218,8 @@ write_csv(joinpath(dir, "per_sigma.csv"),
           ["sigma_uA", "realizations", "frac_any_activity", "median_first_spike_ns", "frac_active_at_end",
            "activity_bursts_per_run", "median_burst_ns", "burst_deaths_per_us_active", "frac_time_active",
            "spikes_per_node_per_ns", "spikes_per_node_per_ns_while_active",
-           "branching_ratio", "frac_spontaneous", "avalanches", "mean_avalanche_size", "max_avalanche_size"], per)
+           "branching_ratio", "frac_spontaneous", "avalanches", "mean_avalanche_size", "max_avalanche_size",
+           "mean_rho", "susceptibility", "susceptibility_norm", "d2", "d2_sd", "d2_realizations"], per)
 write_csv(joinpath(dir, "avalanches.csv"), ["sigma_uA", "realization", "start_ns", "size", "duration_ns"], aval_rows)
 write_csv(joinpath(dir, "activity.csv"), ["sigma_uA", "t_ns", "frac_runs_active", "spikes_per_node_per_ns"], act)
 write_csv(joinpath(dir, "spikes.csv"), ["sigma_uA", "realization", "node", "t_ns"], rows_spk)
@@ -221,7 +242,7 @@ write_meta(dir, Dict(
     "benchmark" => NAME,
     "description" => "$(NN)-transponder network on a weighted delay graph with bias-current noise" * (KICK ? "; node 1 kicked at 1 ns." : "; no initial pulse."),
     "nodes" => NN, "links" => length(links), "sigmas_uA" => SIGMAS, "realizations" => R, "T_ns" => T_NS, "dt_ps" => DT,
-    "wall_s" => t_wall, "kick" => KICK, "active_window_ns" => WIN,
+    "wall_s" => t_wall, "bin_ns" => BIN, "d2_order" => D2ORD, "kick" => KICK, "active_window_ns" => WIN,
     "spectral_radius" => rho, "eigenvalues_re" => real.(ev), "eigenvalues_im" => imag.(ev),
     "graph" => haskey(ENV, "W_CSV") ? Dict("W_csv" => ENV["W_CSV"], "D_csv" => ENV["D_CSV"]) :
         Dict("random_seed" => envint("GRAPH_SEED", 1), "out_degree" => envint("OUT_DEGREE", 3),

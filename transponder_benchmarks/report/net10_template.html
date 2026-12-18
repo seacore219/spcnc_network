@@ -352,7 +352,8 @@ const scol = i => SERIES[i % SERIES.length].startsWith("--") ? SERIES[i % SERIES
                 ["burst deaths per µs active", "burst_deaths_per_us_active"], ["fraction of time active", "frac_time_active", "%"],
                 ["spikes / node / ns", "spikes_per_node_per_ns"], ["… while active", "spikes_per_node_per_ns_while_active"],
                 ["branching ratio", "branching_ratio"], ["spontaneous spikes", "frac_spontaneous", "%"], ["avalanches", "avalanches"],
-                ["mean avalanche size", "mean_avalanche_size"], ["largest", "max_avalanche_size"]];
+                ["mean avalanche size", "mean_avalanche_size"], ["largest", "max_avalanche_size"],
+                ["susceptibility χ", "susceptibility"], ["χ / ⟨ρ⟩", "susceptibility_norm"], ["d2", "d2"]];
   const hr = el("tr", {}, el("thead", {}, t)); cols.forEach(x => el("th", { text: x[0] }, hr));
   const b = el("tbody", {}, t);
   for (const r of PER) { const tr = el("tr", {}, b);
